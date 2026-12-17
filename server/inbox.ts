@@ -635,15 +635,16 @@ export function wakeSnoozed(person: string | null, now = Date.now()): InboxThrea
 }
 
 /**
- * Every message from someone else has a later message of the person in the same line: the main line, or the Slack
- * thread it is a reply in (a reply in a thread also answers that thread's root). A reply in one Slack thread of a DM
- * never answers the DM's other messages. A ready draft written after the person's last message means a reply is still
- * due. Email threads have no `reply`, so there it is "the newest message is mine". Pure, tested.
+ * There is a message from someone else, and every message from someone else has a later message of the person in the
+ * same line: the main line, or the Slack thread it is a reply in (a reply in a thread also answers that thread's root).
+ * A reply in one Slack thread of a DM never answers the DM's other messages. A ready draft written after the person's
+ * last message means a reply is still due. Email threads have no `reply`, so there it is "the newest message is mine".
+ * Pure, tested.
  */
 export function isAnswered(t: Pick<InboxThread, 'messages' | 'draft'>): boolean {
   const msgs = t.messages;
   const mine = msgs.filter((m) => m.fromMe);
-  if (!mine.length) return false;
+  if (!mine.length || mine.length === msgs.length) return false;
   const ids = new Set(msgs.map((m) => m.id));
   const line = (m: InboxMessage) => (m.reply && m.reply !== m.id && ids.has(m.reply) ? m.reply : '');
   const lastMine = Math.max(...mine.map((m) => m.at));
