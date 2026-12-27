@@ -672,13 +672,14 @@ const rgSkip = SKIP.flatMap((d) => ['--glob', `!${d}`]);
 
 /** Glob and Grep when rg is not there. Glob: `fs.globSync`. Grep: every file under the folder that `glob` takes (rg's
  *  rules: without a slash it matches the name, with one the path, `!` leaves out), searched line by line in JavaScript.
- *  Both without hidden files, as `globSync` has no dot option. Lines past `max` characters are only counted. */
+ *  Both without hidden files, as `globSync` has no dot option. Lines past `max` characters are only counted; what it
+ *  may not read is listed in `unread`. */
 const SEARCH_WORKER = `
 const fs = require('node:fs');
 const path = require('node:path');
 const { parentPort, workerData: d } = require('node:worker_threads');
 const exclude = (p) => d.skip.includes(path.basename(p));
-if (!d.grep) parentPort.postMessage({ found: fs.globSync(d.pattern, { cwd: d.cwd, exclude }), dropped: 0 });
+if (!d.grep) parentPort.postMessage({ found: fs.globSync(d.pattern, { cwd: d.cwd, exclude }), dropped: 0, unread: [] });
 else {
   const { re, flags, glob, max } = d.grep;
   const rx = new RegExp(re, flags);
@@ -686,16 +687,21 @@ else {
   const g = glob.slice(no ? 1 : 0).replace(/^\\//, '');
   const takes = (rel) => !glob || no !== path.matchesGlob(g.includes('/') ? rel : path.basename(rel), g);
   const files = fs.statSync(d.cwd).isDirectory() ? fs.globSync('**', { cwd: d.cwd, exclude }).filter(takes).map((f) => path.join(d.cwd, f)) : [d.cwd];
-  const found = [];
+  const found = [], unread = [];
   let size = 0, dropped = 0;
   for (const f of files) {
     let text;
     try {
-      if (!fs.lstatSync(f).isFile()) continue;
+      const st = fs.lstatSync(f);
+      if (st.isDirectory()) fs.accessSync(f, fs.constants.R_OK | fs.constants.X_OK);
+      if (!st.isFile()) continue;
       const b = fs.readFileSync(f);
       if (b.subarray(0, 8000).includes(0)) continue;
       text = b.toString('utf8');
-    } catch { continue; }
+    } catch (e) {
+      if (e.code === 'EACCES') unread.push(f + ': Permission denied');
+      continue;
+    }
     text.split(/\\r?\\n/).forEach((l, i) => {
       if (!rx.test(l)) return;
       const line = f + ':' + (i + 1) + ':' + (l.length > 400 ? '[Omitted long matching line]' : l);
@@ -703,11 +709,11 @@ else {
       else (found.push(line), (size += line.length + 1));
     });
   }
-  parentPort.postMessage({ found, dropped });
+  parentPort.postMessage({ found, dropped, unread });
 }
 `;
 
-type Search = { found: string[]; dropped: number };
+type Search = { found: string[]; dropped: number; unread: string[] };
 
 /** Runs SEARCH_WORKER in a worker thread, so a large folder or a slow expression never freezes the service; Stop and
  *  the timeout terminate it at once. Uses `globSync` rather than `fs.promises.glob`, which throws on unreadable folders
@@ -852,7 +858,9 @@ export async function runBuiltin(name: string, a: Record<string, unknown>, o: { 
         }
         const r = await searchInWorker({ cwd: where, grep: { re: str(a.pattern), flags, glob: str(a.glob), max: OUT_MAX * 4 } }, o.signal, 60_000);
         if (typeof r === 'string') return { text: `[${r}]`, isError: true };
-        return { text: commandText(r.found.join('\n'), r.dropped) || 'No matches.' };
+        // Folders and files it may not read are named, as rg does, so "No matches." is never taken for all of it.
+        const text = commandText([...r.found, ...r.unread].join('\n'), r.dropped);
+        return { text: r.found.length ? text : `No matches.${text ? `\n${text}` : ''}` };
       }
       const args = ['-n', '--no-heading', '--max-columns', '400', ...(a.ignore_case ? ['-i'] : []), ...(a.glob ? ['--glob', str(a.glob)] : []), '--hidden', ...rgSkip, '-e', str(a.pattern), where];
       const r = await runCommand('rg', args, { cwd: o.cwd, timeoutMs: 60_000, signal: o.signal });
