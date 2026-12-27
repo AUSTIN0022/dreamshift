@@ -14,22 +14,31 @@ import com.google.android.gms.common.api.CommonStatusCodes
 import com.google.android.gms.common.api.Status
 import kotlinx.coroutines.flow.MutableStateFlow
 
-/** The likeliest code in an SMS (ios SMSCode.extract, tested in SmsCodeTest with the same cases). */
+/**
+ * The likeliest code in an SMS, without words of any language (ios SMSCode.extract; both run web/sms.cases.json).
+ * A code is 4–8 digits (also "123 456" / "123-456") that is no date, time, decimal, phone number, percentage, number
+ * after # or a masked card or account end (XX4321, **** 4321), and not next to a currency sign. A number next to three
+ * capital letters (1500 HNL, INR 1500) may be an amount, so another number goes first; of the rest, 6 digits (the
+ * usual length of a code) before others, then the first.
+ */
 object SmsCode {
     private const val NUM = """(\d{3,4}[ -]\d{3,4}|\d{4,8})"""
-    private val key = Regex("""(?i)(?<!\p{L})(\p{L}*code|(?:sms|m|push|i|chip|photo)?tan|(?:e|m)?pin|passcode|kennwort|bestätigung\p{L}*|best\.-?code|verification|sicherheitscode|einmal\p{L}*)(?!\p{L})\D{0,40}?$NUM""")
-    private val alone = Regex("""(?<![\d.,:/+€$])(?<!\d[ -])$NUM(?![\d.,:/€$%])(?![ -]\d)""")
+    private val number = Regex(
+        """(?<![\d+#№])(?<!\d[ -])(?<!\d[.,:/])(?<!\p{Sc})(?<!\p{Sc} )(?<![xX*•]{2})(?<![xX*•]{2} )""" + NUM +
+            """(?!\d)(?![ -]\d)(?![.,:/]\d)(?! ?[%\p{Sc}])""",
+    )
+    private val capsBefore = Regex("""(?<!\p{L})\p{Lu}{3} ?$""")
+    private val capsAfter = Regex("""^ ?\p{Lu}{3}(?!\p{L})""")
 
-    /** Digits (4–8, also "123 456" / "123-456") right after a word like Code, TAN or Bestätigung; else the first such
-     *  number that is no date, amount or phone number. */
     fun extract(text: String): String? {
-        val t = text.replace(' ', ' ')
-        key.find(t)?.let { m -> return clean(m.groupValues[2]) }
-        for (m in alone.findAll(t)) {
-            val c = clean(m.groupValues[1])
-            if (c.length in 4..8) return c
-        }
-        return null
+        val t = text.replace('\u00A0', ' ')
+        return number.findAll(t)
+            .map { m -> m to clean(m.groupValues[1]) }
+            .filter { (_, c) -> c.length in 4..8 }
+            .maxByOrNull { (m, c) ->
+                val amount = capsBefore.containsMatchIn(t.substring(0, m.range.first)) || capsAfter.containsMatchIn(t.substring(m.range.last + 1))
+                (if (amount) 0 else 2) + (if (c.length == 6) 1 else 0)
+            }?.second
     }
 
     fun clean(s: String) = s.filter { it.isLetterOrDigit() }

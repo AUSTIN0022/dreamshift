@@ -15,27 +15,29 @@ import UserNotifications
 
 // MARK: - The code inside a message
 
+/// The likeliest code in an SMS, without words of any language (android vault/Sms.kt SmsCode; both run
+/// web/sms.cases.json). A code is 4–8 digits (also "123 456" / "123-456") that is no date, time, decimal, phone number,
+/// percentage, number after # or a masked card or account end (XX4321, **** 4321), and not next to a currency sign. A
+/// number next to three capital letters (1500 HNL, INR 1500) may be an amount, so another number goes first; of the
+/// rest, 6 digits (the usual length of a code) before others, then the first.
 enum SMSCode {
-    /// The likeliest code in an SMS: digits (4–8, also "123 456" / "123-456") right after a word like Code, TAN or
-    /// Bestätigung; else the first such number that is no date, amount or phone number.
+    private static let number = try? NSRegularExpression(pattern: #"(?<![\d+#№])(?<!\d[ -])(?<!\d[.,:/])(?<!\p{Sc})(?<!\p{Sc} )(?<![xX*•]{2})(?<![xX*•]{2} )(\d{3,4}[ -]\d{3,4}|\d{4,8})(?!\d)(?![ -]\d)(?![.,:/]\d)(?! ?[%\p{Sc}])"#)
+    private static let capsBefore = try? NSRegularExpression(pattern: #"(?<!\p{L})\p{Lu}{3} ?$"#)
+    private static let capsAfter = try? NSRegularExpression(pattern: #"^ ?\p{Lu}{3}(?!\p{L})"#)
+
     static func extract(_ text: String) -> String? {
-        let t = text.replacingOccurrences(of: "\u{00A0}", with: " ")
-        let num = #"(\d{3,4}[ -]\d{3,4}|\d{4,8})"#
-        let key = #"(?i)(?<!\p{L})(\p{L}*code|(?:sms|m|push|i|chip|photo)?tan|(?:e|m)?pin|passcode|kennwort|bestätigung\p{L}*|best\.-?code|verification|sicherheitscode|einmal\p{L}*)(?!\p{L})\D{0,40}?"#
-        if let m = t.range(of: key + num, options: .regularExpression) {
-            let s = String(t[m])
-            if let n = s.range(of: num + "$", options: .regularExpression) { return clean(String(s[n])) }
-        }
-        // A number standing alone (no amount, date, time or long phone number around it).
-        // (A group of a phone number, "30 0000 0000", is no code either.)
-        let pattern = #"(?<![\d.,:/+€$])(?<!\d[ -])"# + num + #"(?![\d.,:/€$%])(?![ -]\d)"#
-        guard let re = try? NSRegularExpression(pattern: pattern) else { return nil }
-        let ns = t as NSString
-        for m in re.matches(in: t, range: NSRange(location: 0, length: ns.length)) {
+        let ns = text.replacingOccurrences(of: "\u{00A0}", with: " ") as NSString
+        guard let number, let capsBefore, let capsAfter else { return nil }
+        func has(_ re: NSRegularExpression, _ s: String) -> Bool { re.firstMatch(in: s, range: NSRange(location: 0, length: (s as NSString).length)) != nil }
+        var best: (code: String, score: Int)?
+        for m in number.matches(in: ns as String, range: NSRange(location: 0, length: ns.length)) {
             let c = clean(ns.substring(with: m.range(at: 1)))
-            if (4 ... 8).contains(c.count) { return c }
+            guard (4 ... 8).contains(c.count) else { continue }
+            let amount = has(capsBefore, ns.substring(to: m.range.location)) || has(capsAfter, ns.substring(from: m.range.location + m.range.length))
+            let score = (amount ? 0 : 2) + (c.count == 6 ? 1 : 0)
+            if score > (best?.score ?? -1) { best = (c, score) }
         }
-        return nil
+        return best?.code
     }
 
     static func clean(_ s: String) -> String { s.filter { $0.isNumber || $0.isLetter } }
