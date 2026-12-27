@@ -30,7 +30,7 @@ import { LiveVideo, NotCapturable, liveVideoArgs } from './livevideo.ts';
 import { ChallengeWatcher, isCloudflareCookie } from './cfsolve.ts';
 import { pinBox, pinValue } from '../web/pin.ts';
 import { blankTab, tabForUrl } from '../web/tabpick.ts';
-import { numberLike } from '../web/omnibox.ts';
+import { looksLikeUrl, numberLike } from '../web/omnibox.ts';
 import { keepTabs, maxTabs, openerTask, savedWhole, TabActivity, TAB_SWEEP_MS, type TabTaskKind, taskKindOf, watchTabs } from './browsertabs.ts';
 import { getTask, onChange, openSignInCards } from './store.ts';
 import { openApprovalTaskIds } from './taskapprovals.ts';
@@ -2333,15 +2333,13 @@ export class LiveView {
         return this.cdp.call('Input.dispatchKeyEvent', { type: 'keyUp', key: m.key, code, windowsVirtualKeyCode: vk, modifiers: 2 }, s);
       }
       case 'nav': {
-        // Like Chrome: an address opens, anything else is a Google search.
+        // The rule of the list under the bar (web/omnibox.ts looksLikeUrl): what it shows as an address opens, anything
+        // else is searched, as it showed. navUrl only checks the address: another scheme (file://, chrome://) is refused.
         const raw = typeof m.url === 'string' ? m.url.trim() : '';
-        const direct = navUrl(raw);
-        // Another scheme (javascript:, file:, chrome:) stays refused; only plain words become a search. With a space
-        // right after the colon it is words ("TypeError: x is not a function").
-        if (!direct && /^[a-z][a-z0-9+.-]*:(?!\s)/i.test(raw) && !/^[a-z0-9.-]+:\d+/i.test(raw)) throw new Error('Type a web address (https://…).');
+        if (!raw) return;
         // DuckDuckGo: Google answers searches from a server address with a captcha (seen on a server).
-        const url = direct ?? (raw ? `https://duckduckgo.com/?q=${encodeURIComponent(raw)}` : null);
-        if (!url) return;
+        const url = looksLikeUrl(raw) ? navUrl(raw) : `https://duckduckgo.com/?q=${encodeURIComponent(raw)}`;
+        if (!url) throw new Error('Type a web address (https://…).');
         if (!s) return;
         if (this.target) claimTab(this.profile, this.target, typeof m.task === 'string' ? m.task : null);
         return this.untilDialog(this.cdp.call('Page.navigate', { url }, s));
