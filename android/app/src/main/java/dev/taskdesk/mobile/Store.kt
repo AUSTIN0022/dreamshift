@@ -62,9 +62,9 @@ class Store(app: Application) : AndroidViewModel(app) {
     val tasks = MutableStateFlow(if (Pairing.load(app) != null) cache.tasks() else emptyList())
     /** The ETag of the list the server last sent (server/tasklist.ts): the 4-second poll sends it and mostly gets a 304.
      *  At a start the saved one (ChatCache.listEtag, `resumeList`), so the first load is a 304 or a delta, not the whole list. */
-    private var listEtag: String? = null
+    @Volatile private var listEtag: String? = null
     /** The list as the server last sent it (the one `listEtag` names): the next poll asks only for what changed since. */
-    private var listed: List<TaskItem>? = null
+    @Volatile private var listed: List<TaskItem>? = null
     /** When the list on screen was last current (ms, this phone's clock; null: no list yet): every read that worked, a
      *  304 too; at a start the saved list's time. The list's status says the time of an old one (ListStatus `STALE`). */
     val listAt = MutableStateFlow(if (Pairing.load(app) != null) cache.listAt() else null)
@@ -248,6 +248,18 @@ class Store(app: Application) : AndroidViewModel(app) {
     val segment: StateFlow<Segment> = _segment
 
     private var poller: Job? = null
+    /** The push stream (LiveStream.kt): while it is connected the server says when the list or a chat changed, and the
+     *  4-second poll loads the list only every LIST_FALLBACK_MS and the open chat every CHAT_FALLBACK_MS. */
+    private val stream = LiveStream(viewModelScope)
+    /** When the last whole load (the list with the to-dos, issues and Bots) and the last load of the open chat ran. */
+    private var fullAt = 0L
+    private var chatPolledAt = 0L
+    /** List loads on their way: a change of the stream goes onto the list only while none is (LiveStream.takesChange). */
+    private var listLoads = 0
+    /** The loads the stream asks for (`pushRefresh`): one at a time, and once more after it when more came meanwhile. */
+    private var pushLoad: Job? = null
+    private var pushAgainList = false
+    private var pushAgainChat = false
     /** Decision stacks closed on this phone while `stack-close` is in flight: keyed by (taskId, stackId) to reason. */
     private var closedStacks = mapOf<Pair<String, String>, String>()
     private fun closedFor(taskId: String): Map<String, String> =
@@ -771,6 +783,8 @@ class Store(app: Application) : AndroidViewModel(app) {
         resetList()
         listAt.value = if (next != null) cache.listAt() else null
         if (next != null) resumeList(next)
+        // The push stream reads the new server (and none for the demo or no server).
+        if (poller?.isActive == true) stream.restart(next) else stream.stop()
         resetHeadsUp()
         loaded.value = false
         if (next != null) {
@@ -836,6 +850,8 @@ class Store(app: Application) : AndroidViewModel(app) {
     }
 
     private suspend fun saveEventsOffMain(p: Pairing, id: String, ev: List<ChatEvent>) {
+        // The open chat's own load keeps it: the prefetch need not ask for it again until the task changes.
+        tasks.value.firstOrNull { it.id == id }?.let { prefetchLoadedAt[id] = it.updatedAt }
         val last = savedEvents
         if (last != null && last.first == id && last.second == ev) return
         val seq = ++eventsSaveSeq
@@ -843,6 +859,60 @@ class Store(app: Application) : AndroidViewModel(app) {
         if (seq != eventsSaveSeq || pairing.value != p) return
         cache.saveEventsText(id, text)
         savedEvents = id to ev
+    }
+
+    /** The chats loaded ahead (ChatPrefetch): `updatedAt` of each task when its chat was last loaded, when the prefetch
+     *  last asked for it and the ETag of what it got. Only on the main thread. */
+    private val prefetchLoadedAt = HashMap<String, Double>()
+    private val prefetchAskedAt = HashMap<String, Long>()
+    private val prefetchEtags = HashMap<String, String>()
+    private var prefetching: Job? = null
+    /** Counts the resets (another server, Disconnect): a run of the server before stops and writes nothing. */
+    private var prefetchRound = 0
+
+    private fun resetPrefetch() {
+        prefetchRound++
+        prefetching?.cancel(); prefetching = null
+        prefetchLoadedAt.clear(); prefetchAskedAt.clear(); prefetchEtags.clear()
+    }
+
+    /**
+     * Loads the chats of the newest tasks in the background after the list changed, one after the other, so opening
+     * them needs no wait (iPhone `ChatCache.prefetch`). Which ones: `ChatPrefetch.pick` (not a task at work, whose chat
+     * the open chat's poll loads, each chat at most every minute, only when its `updatedAt` changed since it was last
+     * loaded, at most 12 per run). Each with its ETag (a 304 downloads and decodes nothing) and only the chat's end
+     * (`ChatPage.SIZE`, as the open chat asks), decoded and encoded off the main thread; one run at a time. Not in the
+     * demo: it answers at once anyway, and reading a chat's events there plays that chat's moments (Demo.askToPay).
+     */
+    private fun prefetch(p: Pairing, list: List<TaskItem>) {
+        if (p.isDemo || prefetching?.isActive == true) return
+        val todo = ChatPrefetch.pick(list, prefetchLoadedAt, prefetchAskedAt, System.currentTimeMillis(), openTask.value)
+        if (todo.isEmpty()) return
+        val round = prefetchRound
+        val folded = wantFolded()
+        prefetching = viewModelScope.launch {
+            val api = Api(p)
+            for (t in todo) {
+                // A server switch or Disconnect ends it: nothing of the server before is written again.
+                if (round != prefetchRound || pairing.value != p) return@launch
+                if (t.id == openTask.value) continue
+                prefetchAskedAt[t.id] = System.currentTimeMillis()
+                // A chat the app does not have asks without an ETag.
+                val have = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { cache.hasEvents(t.id) }
+                // Offline or refused: stop, the next list change tries again.
+                val got = runCatching { api.events(t.id, folded, prefetchEtags[t.id].takeIf { have }, ChatPage.SIZE) }.getOrNull() ?: return@launch
+                if (round != prefetchRound || pairing.value != p) return@launch
+                got.etag?.let { prefetchEtags[t.id] = it }
+                val ev = got.events
+                // The open chat writes its own copy.
+                if (ev != null && t.id != openTask.value) {
+                    val text = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { cache.encodeEvents(ev) }
+                    if (round != prefetchRound || pairing.value != p) return@launch
+                    if (t.id != openTask.value) cache.saveEventsText(t.id, text)
+                }
+                prefetchLoadedAt[t.id] = t.updatedAt
+            }
+        }
     }
 
     /** A polled end page of the open chat (`key`: "<id>|<folded>"): what the chat shows of the server's events. With
@@ -968,12 +1038,19 @@ class Store(app: Application) : AndroidViewModel(app) {
         // refused as view only, until a list load that waited and failed says the server is really away.
         offline.value = false
         updating.value = true
+        // The push stream (on its own thread; its events come back here on the main thread).
+        stream.onList = { c -> viewModelScope.launch { streamList(c) } }
+        stream.onTask = { id -> viewModelScope.launch { if (id == null || id == openTask.value) pushRefresh(list = false, chat = true) } }
+        stream.listEtag = { listEtag.takeIf { listed != null } }
+        stream.start(pairing.value, front = true)
         poller = viewModelScope.launch {
             // The phone changed networks (MeshNode.changed): load the list and the open chat at once and a few times
             // more while the new path forms, so "offline" goes away within a second or two of the network.
             launch {
                 MeshNode.changed.collect {
                     backAt = System.currentTimeMillis()
+                    // The stream's connection may be on the old network: a new one at once.
+                    stream.restart(pairing.value)
                     for (wait in longArrayOf(300, 1_000, 1_500, 2_000, 3_000)) {
                         delay(wait)
                         refreshNow()
@@ -982,13 +1059,55 @@ class Store(app: Application) : AndroidViewModel(app) {
                 }
             }
             while (isActive) {
-                refreshNow()
+                // A stream that waited out a pause (an older server, replaced by another phone) starts again.
+                stream.start(pairing.value)
+                // While the stream is connected it says when the list or the chat changed: the poll only catches what
+                // it might have missed, and brings the to-dos, issues and Bots, which the stream's loads leave out.
+                val (list, chat) = LiveStream.pollPlan(stream.connected, System.currentTimeMillis(), fullAt, chatPolledAt)
+                if (list || chat) refreshNow(loadList = list, loadChat = chat, extras = list)
                 delay(4_000)
             }
         }
     }
 
-    fun stop() { poller?.cancel(); poller = null; vault.stop() }
+    fun stop() { poller?.cancel(); poller = null; stream.stop(); pushLoad?.cancel(); pushLoad = null; vault.stop() }
+
+    /** A load the push stream asks for (only the list, or only the open chat; never the to-dos, issues and Bots): one at
+     *  a time, and one more after it when another came meanwhile, so the newest change always shows. */
+    private fun pushRefresh(list: Boolean, chat: Boolean) {
+        if (pushLoad?.isActive == true) {
+            pushAgainList = pushAgainList || list
+            pushAgainChat = pushAgainChat || chat
+            return
+        }
+        pushLoad = viewModelScope.launch {
+            var l = list
+            var c = chat
+            while (l || c) {
+                refreshNow(loadList = l, loadChat = c, extras = false)
+                l = pushAgainList; c = pushAgainChat
+                pushAgainList = false; pushAgainChat = false
+            }
+        }
+    }
+
+    /** The push stream's `tasks`: a change that starts from the list the app has goes onto it at once, without a
+     *  request (ListChange, server/mobilestream.ts). Anything else (no change inline, another list, a list load on its
+     *  way) loads the list as before. iPhone `Store.streamList`. */
+    private suspend fun streamList(c: ListChange?) {
+        val p = pairing.value ?: return
+        val have = listed
+        if (c == null || have == null || !LiveStream.takesChange(c, listEtag, listLoads > 0)) { pushRefresh(list = true, chat = false); return }
+        val got = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { TaskListMerge.applying(c.delta, have) }
+        // A load or another change came meanwhile: this one no longer starts from the list the app has.
+        if (pairing.value != p || listed !== have || listLoads > 0) { pushRefresh(list = true, chat = false); return }
+        val at = System.currentTimeMillis()
+        takeList(p, got, c.etag, at)
+        error.value = null; readError = null
+        offline.value = false
+        listAt.value = at
+        loaded.value = true
+    }
 
     fun refresh() { viewModelScope.launch { refreshNow() } }
 
@@ -1044,48 +1163,62 @@ class Store(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    private suspend fun refreshNow() {
+    /** The list as the server sent it, with the ETag that names it (a 200 of a list load, or a change of the push stream). */
+    private suspend fun takeList(p: Pairing, got: List<TaskItem>, etag: String?, answeredAt: Long) {
+        // The ETag and the list it names, together and only from a 200: a 304 that comes after a newer answer
+        // (loads overlap here) must not pair an old ETag with the newer list, or a later delta misses a task.
+        listEtag = etag
+        listed = got
+        // Once the server lists a task this phone started, it is no longer starting.
+        got.forEach { starting.remove(it.id) }
+        // Archived tasks stay only when this run loaded them in pages (an old saved list may have stale ones).
+        val list = TaskListMerge.loaded(if (archiveStarted) tasks.value.filter { it.id !in starting } else emptyList(), got)
+        tasks.value = ReadMark.onTop(withStarting(list), readMarks, answeredAt)
+        val hu = Priority.headsUp(list, headsUpKeys, headsUp.value, openTask.value, headsUpLater, System.currentTimeMillis().toDouble())
+        headsUpKeys = hu.keys
+        headsUp.value = hu.show
+        prefetch(p, got)
+        // The ETag goes with the saved list only when that list is exactly the server's (no archive pages in it).
+        saveTasksOffMain(p, list, etag.takeIf { !archiveStarted && !p.isDemo })
+    }
+
+    /** One load: the list (`loadList`), the open chat (`loadChat`) and the to-dos, issues, Bots, projects and the rest
+     *  (`extras`). The poll loads all of it, while the push stream is connected less often (LiveStream.pollPlan); the
+     *  stream's own loads only the list or only the chat (`pushRefresh`). */
+    private suspend fun refreshNow(loadList: Boolean = true, loadChat: Boolean = true, extras: Boolean = true) {
         val p = pairing.value ?: return
         val gen = chatLoadGen
         val api = Api(p)
         try {
             loadViewer(p, api)
-            val (got, etag) = api.tasks(listEtag, since = listed)
             // When Dreamshift answered (not when this read started: it waits up to its budget for the connection).
-            val answeredAt = System.currentTimeMillis()
-            // Another server became current meanwhile: this answer is not for it.
-            if (pairing.value != p) return
-            reportTimeZone(p, api)
-            if (got != null) {
-                // The ETag and the list it names, together and only from a 200: a 304 that comes after a newer answer
-                // (loads overlap here) must not pair an old ETag with the newer list, or a later delta misses a task.
-                listEtag = etag
-                listed = got
-                // Once the server lists a task this phone started, it is no longer starting.
-                got.forEach { starting.remove(it.id) }
-                // Archived tasks stay only when this run loaded them in pages (an old saved list may have stale ones).
-                val list = TaskListMerge.loaded(if (archiveStarted) tasks.value.filter { it.id !in starting } else emptyList(), got)
-                tasks.value = ReadMark.onTop(withStarting(list), readMarks, answeredAt)
-                val hu = Priority.headsUp(list, headsUpKeys, headsUp.value, openTask.value, headsUpLater, System.currentTimeMillis().toDouble())
-                headsUpKeys = hu.keys
-                headsUp.value = hu.show
-                // The ETag goes with the saved list only when that list is exactly the server's (no archive pages in it).
-                saveTasksOffMain(p, list, etag.takeIf { !archiveStarted && !p.isDemo })
-            } else {
-                // A 304 brings no list, but a read mark that ran out leaves the list on screen all the same.
-                unmark(readMarks.filterValues { answeredAt - it.at >= ReadMark.KEEP_MS }.keys)
-                // The saved list is still current. Marked at most every 30 s (each mark touches the file).
-                if (!p.isDemo && System.currentTimeMillis() - touchedAt > 30_000) {
-                    cache.touchList()
-                    touchedAt = System.currentTimeMillis()
+            var answeredAt = System.currentTimeMillis()
+            if (loadList) {
+                listLoads++
+                val (got, etag) = try { api.tasks(listEtag, since = listed) } finally { listLoads-- }
+                answeredAt = System.currentTimeMillis()
+                // Another server became current meanwhile: this answer is not for it.
+                if (pairing.value != p) return
+                reportTimeZone(p, api)
+                if (got != null) {
+                    takeList(p, got, etag, answeredAt)
+                } else {
+                    // A 304 brings no list, but a read mark that ran out leaves the list on screen all the same.
+                    unmark(readMarks.filterValues { answeredAt - it.at >= ReadMark.KEEP_MS }.keys)
+                    // The saved list is still current. Marked at most every 30 s (each mark touches the file).
+                    if (!p.isDemo && System.currentTimeMillis() - touchedAt > 30_000) {
+                        cache.touchList()
+                        touchedAt = System.currentTimeMillis()
+                    }
                 }
+                listAt.value = System.currentTimeMillis()
+                loaded.value = true
             }
-            listAt.value = System.currentTimeMillis()
-            loaded.value = true
             val list = tasks.value
             // The open chat's news is seen: mark it read with every load, not only when it opened (#1106).
-            openTask.value?.let { id -> list.firstOrNull { it.id == id }?.takeIf { Unread.seeOpen(it, viewer.person ?: "", id in starting) }?.let { markSeen(it, false) } }
-            openTask.value?.takeIf { NewTaskRules.canRead(it, starting.keys) }?.let { id ->
+            if (loadChat) openTask.value?.let { id -> list.firstOrNull { it.id == id }?.takeIf { Unread.seeOpen(it, viewer.person ?: "", id in starting) }?.let { markSeen(it, false) } }
+            if (loadChat) chatPolledAt = System.currentTimeMillis()
+            if (loadChat) openTask.value?.takeIf { NewTaskRules.canRead(it, starting.keys) }?.let { id ->
                 // A notification can outlive the task's place on the active list. Ask for that one task
                 // before loading its chat, so an archived task still has a title and working controls.
                 if (list.none { it.id == id }) {
@@ -1146,6 +1279,7 @@ class Store(app: Application) : AndroidViewModel(app) {
             }
             offline.value = false
             resendKept(p, api, wantFolded())
+            if (!extras) return
             if (!browserChecked) runCatching { hasBrowser.value = api.hasBrowser() || me.value?.multiplayer == true; browserChecked = true }
             // The Issues tab: checked once, then read with every poll while it is open.
             if (!issuesChecked || tab.value == Tab.ISSUES) readIssues(api)
@@ -1169,6 +1303,7 @@ class Store(app: Application) : AndroidViewModel(app) {
                 botsAt = now
                 runCatching { bots.value = api.bots() }
             }
+            if (loadList && pairing.value == p) fullAt = System.currentTimeMillis()
         } catch (e: ApiException) {
             if (e.removed || pairing.value != p) return
             // Code 0: no answer at all (Api.sendRaw); else the Dreamshift answered with an error.
@@ -1183,7 +1318,8 @@ class Store(app: Application) : AndroidViewModel(app) {
             loaded.value = true
             failChatLoad(gen, e)
         } finally {
-            updating.value = false
+            // Only a list load ends "updating" (a chat-only load of the stream may come first).
+            if (loadList) updating.value = false
         }
     }
 
@@ -2528,6 +2664,8 @@ class Store(app: Application) : AndroidViewModel(app) {
         starting.clear(); startedAt.clear(); keptIds.clear(); readMarks.clear()
         listEtag = null
         listed = null
+        fullAt = 0L; chatPolledAt = 0L
+        resetPrefetch()
         archiveCursor = null
         archiveStarted = false
         archiveMore.value = true
