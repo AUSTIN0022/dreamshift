@@ -34,6 +34,14 @@ object ChatPage {
         return "/api/tasks/$id/events" + if (q.isEmpty()) "" else "?" + q.joinToString("&")
     }
 
+    /** The steps of one folded turn (`Api.foldEvents`), a case of web/chatwire.cases.json. */
+    fun foldPath(id: String, fold: String): String =
+        "/api/tasks/$id/events?fold=" + java.net.URLEncoder.encode(fold, "UTF-8").replace("+", "%20") + "&" + ItemFields.SHAPE
+
+    /** The list without the archive (`Api.tasks`), a case of web/chatwire.cases.json. It does not ask `for=phone` (the
+     *  phone's trims, server/tasklist.ts phoneTask) yet: the iPhone does. */
+    fun listPath(delta: Boolean): String = "/api/tasks?archived=none" + if (delta) "&delta=1" else ""
+
     /** A page (`{events, older, from}`) or the whole chat as a plain list (no `limit`, or a server from before pages). */
     fun decode(text: String): Decoded =
         if (text.firstOrNull() == '{') json.decodeFromString(Page.serializer(), text).let { Decoded(it.events.map(ItemFields::fill), it.older, it.from) }
