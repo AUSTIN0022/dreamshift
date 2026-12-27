@@ -591,6 +591,7 @@ class MainActivity : ComponentActivity() {
                                 onIssue = store::bugIssue,
                                 repo = bugReports?.repo,
                                 github = bugReports?.github,
+                                perf = remember(sheet) { PerfStore.lines() },
                             ) }
                         }
                         addAccount && pairing != null -> {

@@ -959,6 +959,7 @@ class Store(app: Application) : AndroidViewModel(app) {
         // The demo answers /api/vault itself (its card payment asks for an approval).
         vault.start()
         if (poller?.isActive == true) return
+        openedAt = android.os.SystemClock.elapsedRealtime().takeIf { pairing.value?.isDemo == false }
         // Back in front: every saved server that is reachable gets the push registration again (Push dedupes).
         Push.register(ctx)
         reportedTimeZone = null
@@ -988,7 +989,18 @@ class Store(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun stop() { poller?.cancel(); poller = null; vault.stop() }
+    fun stop() { poller?.cancel(); poller = null; vault.stop(); openedAt = null }
+
+    /** When the app last came to the front, until the first current list after it ([listCame]); null: none waits. */
+    @Volatile private var openedAt: Long? = null
+
+    /** A list load came through: the first one after an opening is how long the opening took to show a current list
+     *  (PerfOpen, the bug report's Performance lines). */
+    private fun listCame() {
+        val at = openedAt ?: return
+        openedAt = null
+        PerfStore.record(listMs = android.os.SystemClock.elapsedRealtime() - at)
+    }
 
     fun refresh() { viewModelScope.launch { refreshNow() } }
 
@@ -1081,6 +1093,7 @@ class Store(app: Application) : AndroidViewModel(app) {
                 }
             }
             listAt.value = System.currentTimeMillis()
+            listCame()
             loaded.value = true
             val list = tasks.value
             // The open chat's news is seen: mark it read with every load, not only when it opened (#1106).
@@ -2181,7 +2194,7 @@ class Store(app: Application) : AndroidViewModel(app) {
     /** The body for preview and Send; the screenshot is uploaded once. */
     private suspend fun bugBody(api: Api, sheet: BugSheet, form: BugReports.Form): Map<String, Any?> {
         if (form.screenshot && sheet.shot != null && shotPath == null) shotPath = api.upload(sheet.shot, "screenshot.jpg").path
-        return BugReports.body(form, clientInfo(), ErrorLog.lines(), sheet.task, if (sheet.shot != null) shotPath else null, sheet.offer)
+        return BugReports.body(form, clientInfo(), ErrorLog.lines(), sheet.task, if (sheet.shot != null) shotPath else null, sheet.offer, PerfStore.lines())
     }
 
     /** "See what is sent": the report exactly as it would leave, pretty JSON. */
@@ -2248,7 +2261,7 @@ class Store(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             try {
                 val api = Api(p)
-                val next = api.bugToGithub(BugReports.githubBody(form, clientInfo(), ErrorLog.lines(), sheet.task, sheet.offer))
+                val next = api.bugToGithub(BugReports.githubBody(form, clientInfo(), ErrorLog.lines(), sheet.task, sheet.offer, PerfStore.lines()))
                 closeBugReport()
                 toast.value = Toast(BugReports.GITHUB_TOAST)
                 if (next != null) openNew(next)
