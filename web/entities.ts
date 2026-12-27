@@ -1,4 +1,5 @@
-// One HTML/XML entity decoder for the server and the app (Office files, KeePass XML, KeePassXC output, mail text).
+// One XML entity decoder for the server and the app (Office files, KeePass XML, KeePassXC output). Mail and other HTML
+// text has HTML's names too: kit/lib/mailtext.mjs decodeEntities.
 
 const XML_ENTITIES: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" };
 
