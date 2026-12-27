@@ -520,6 +520,7 @@ export const FR_APP: Record<string, string> = {
   "Scheduled chats that need you": "Discussions planifiées qui vous attendent",
   "Inbox: mail and chats · G M": "Boîte de réception : e-mails et discussions · G M",
   "Marked as unread": "Marqué comme non lu",
+  "Unread": "Non lu",
   "Marked as read": "Marqué comme lu",
   "Priority, {time} left · ⇧X to change": "Priorité, {time} restant · ⇧X pour modifier",
   "Priority · ⇧X to change": "Priorité · ⇧X pour modifier",
