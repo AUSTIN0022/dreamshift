@@ -1,8 +1,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { ChatEvent } from './store.ts';
+import fs from 'node:fs';
 import { approvedNote, checkApprovals, checkOnce, expiredByTime, httpsUrl, openApproval, parseApproval, parseExpires, renewOption, SLOW_MS, WATCH_MS, watched, type Approval } from './approval.ts';
 
+const PAGE_CASES: { cases: { url: string; page: string | null }[] } = JSON.parse(fs.readFileSync(new URL('../shared/approval/pageurl.cases.json', import.meta.url), 'utf8'));
 const GUARD = 'https://guard.example.com:8443/?r=ab12';
 const CHECK = 'https://guard.example.com:8443/api/proof/ab12';
 
@@ -23,25 +25,12 @@ test('parseApproval: only https pages, not this machine; check optional', () => 
   assert.deepEqual(parseApproval({ url: GUARD }), { url: GUARD });
   assert.equal(typeof parseApproval({ url: 'http://guard.example/' }), 'string');
   assert.equal(typeof parseApproval({ url: 'https://localhost:8443/' }), 'string');
-  assert.equal(typeof parseApproval({ url: 'https://localhost./' }), 'string');
-  assert.equal(typeof parseApproval({ url: 'https://taskdesk.localhost/' }), 'string');
-  assert.equal(typeof parseApproval({ url: 'https://sub.localhost./' }), 'string');
-  assert.equal(typeof parseApproval({ url: 'https://127.0.0.1/' }), 'string');
-  assert.equal(typeof parseApproval({ url: 'https://[::1]/' }), 'string');
-  assert.equal(typeof parseApproval({ url: 'https://[::ffff:127.0.0.1]/' }), 'string');
-  assert.equal(typeof parseApproval({ url: 'https://[::ffff:0.0.0.0]/' }), 'string');
-  assert.equal(httpsUrl('https://localhosting.example/approve'), 'https://localhosting.example/approve');
   assert.equal(typeof parseApproval({ url: GUARD, check: 'javascript:alert(1)' }), 'string');
   assert.equal(typeof parseApproval(null), 'string');
-  assert.equal(httpsUrl('https://'), null);
 });
 
-test('httpsUrl: only IPv4 loopback is refused, not host names that start with 127.', () => {
-  assert.equal(httpsUrl('https://127.example.com/'), 'https://127.example.com/');
-  assert.equal(httpsUrl('https://127.0.0.1/'), null);
-  assert.equal(httpsUrl('https://127.255.255.254/'), null);
-  assert.equal(httpsUrl('https://127.1/'), null);
-  assert.equal(httpsUrl('https://2130706433/'), null);
+test('httpsUrl: the shared page cases (the Mac app passes the same ones)', () => {
+  for (const c of PAGE_CASES.cases) assert.equal(httpsUrl(c.url), c.page, c.url);
 });
 
 test('watched: open cards with a check, not done, not answered, not too old', () => {

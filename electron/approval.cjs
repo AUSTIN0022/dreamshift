@@ -5,7 +5,8 @@
 // (main.cjs, `platform.findChrome`), which has passkeys too, and the person closes that tab.
 // When Dreamshift saw the approval, the card closes and the page asks to close that window again.
 
-/** Whether a URL hostname names this machine (localhost / *.localhost, loopback, unspecified, or IPv4-mapped IPv6). */
+/** Whether a URL hostname names this machine (localhost / *.localhost, loopback, unspecified, or IPv4-mapped IPv6).
+ *  The same rule as server/approval.ts: both pass shared/approval/pageurl.cases.json (the app and the service ship apart). */
 function isLocalHost(hostname) {
   const h = hostname.toLowerCase().replace(/\.$/, '');
   if (h === 'localhost' || h.endsWith('.localhost')) return true;

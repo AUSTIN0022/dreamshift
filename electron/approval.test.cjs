@@ -4,28 +4,8 @@ const { approvalUrl, openArgs, closeScript, frontScript } = require('./approval.
 
 const GUARD = 'https://guard.example.com:8443/?r=ab12';
 
-test('approvalUrl: https pages only', () => {
-  assert.equal(approvalUrl(GUARD), GUARD);
-  assert.equal(approvalUrl('http://guard.example/'), null);
-  assert.equal(approvalUrl('javascript:alert(1)'), null);
-  assert.equal(approvalUrl('https://localhost/'), null);
-  assert.equal(approvalUrl('https://localhost./'), null);
-  assert.equal(approvalUrl('https://taskdesk.localhost/'), null);
-  assert.equal(approvalUrl('https://127.0.0.1/'), null);
-  assert.equal(approvalUrl('https://0.0.0.0/'), null);
-  assert.equal(approvalUrl('https://[::1]/'), null);
-  assert.equal(approvalUrl('https://[::ffff:127.0.0.1]/'), null);
-  assert.equal(approvalUrl('https://[::ffff:0.0.0.0]/'), null);
-  assert.equal(approvalUrl('https://localhosting.example/approve'), 'https://localhosting.example/approve');
-  assert.equal(approvalUrl('not a url'), null);
-});
-
-test('approvalUrl: only IPv4 loopback is refused, not host names that start with 127.', () => {
-  assert.equal(approvalUrl('https://example.com'), 'https://example.com/');
-  assert.equal(approvalUrl('https://127.0.0.1/'), null);
-  assert.equal(approvalUrl('https://127.255.255'), null);
-  assert.equal(approvalUrl('https://127.1/'), null);
-  assert.equal(approvalUrl('https://2130706433/'), null);
+test('approvalUrl: the shared page cases (the server passes the same ones)', () => {
+  for (const c of require('../shared/approval/pageurl.cases.json').cases) assert.equal(approvalUrl(c.url), c.page, c.url);
 });
 
 test('openArgs: a small Chrome app window on the page, on the screen', () => {

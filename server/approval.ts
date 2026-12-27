@@ -42,11 +42,12 @@ export const RENEW_LABEL = 'New request';
 /** The longest `expires` an agent may give (a week): anything later is a mistake, not a request. */
 const MAX_LIFE_MS = 7 * 86_400_000;
 
-/** Whether a URL hostname names this machine (localhost / *.localhost, loopback, unspecified, or IPv4-mapped IPv6). */
+/** Whether a URL hostname names this machine (localhost / *.localhost, loopback, unspecified, or IPv4-mapped IPv6).
+ *  The same rule as electron/approval.cjs: both pass shared/approval/pageurl.cases.json (the app and the service ship apart). */
 function isLocalHost(hostname: string): boolean {
   const h = hostname.toLowerCase().replace(/\.$/, '');
   if (h === 'localhost' || h.endsWith('.localhost')) return true;
-  if (h === "0.0.0.0" || /^127(\.\d{1,3}){3}$/.test(h)) return true;
+  if (h === '0.0.0.0' || /^127(\.\d{1,3}){3}$/.test(h)) return true;
   const ip6 = h.startsWith('[') && h.endsWith(']') ? h.slice(1, -1) : h;
   return ip6 === '::1' || ip6 === '::' || ip6 === '::ffff:0:0' || /^::ffff:7f[0-9a-f]{2}:[0-9a-f]{1,4}$/.test(ip6);
 }
