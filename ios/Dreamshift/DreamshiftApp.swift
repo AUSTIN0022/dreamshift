@@ -625,13 +625,16 @@ enum BackgroundRefresh {
 
 /// iOS 26.1 and later: "Leave the demo" in the tab bar's accessory slot, right above the floating tab bar on every tab
 /// (as Music's mini player). Older systems keep `DemoBarOverlay` at the bottom of the window.
+/// Only in the demo is the slot there at all: a slot that is only switched off (`isEnabled: false`) still drew an empty
+/// glass capsule on the open iPhone Duo, where the tab bar sits in the side strip and the slot stays at the bottom over the
+/// reply box (scripts/duo-poses.sh).
 struct DemoTabAccessory: ViewModifier {
     let shown: Bool
     let onLeave: () -> Void
 
     func body(content: Content) -> some View {
-        if #available(iOS 26.1, *) {
-            content.tabViewBottomAccessory(isEnabled: shown) { LeaveDemoBar(inAccessory: true, onLeave: onLeave) }
+        if #available(iOS 26.1, *), shown {
+            content.tabViewBottomAccessory(isEnabled: true) { LeaveDemoBar(inAccessory: true, onLeave: onLeave) }
         } else {
             content
         }
