@@ -1637,3 +1637,11 @@ test('threadReplies: a long thread gives its first message and the newest replie
   const got = await s.threadReplies(fetcher, 'xoxp-1', 'C1', root.ts, 50)
   assert.deepEqual([got.length, got[0].text, got[1].text, got.at(-1).text], [50, 'root', 'reply 402', 'reply 450'])
 })
+
+test('slackPeople: a lookup Slack refuses (rate limit) is not stored, the next read asks again', async () => {
+  let limited = true
+  const fetcher = async () => new Response(JSON.stringify(limited ? { ok: false, error: 'ratelimited' } : { ok: true, user: { name: 'ana', profile: { display_name: 'ana', real_name: 'Ana Diaz' } } }))
+  assert.deepEqual(await s.slackPeople(fetcher, 'xoxp-1', 'TLIMIT', ['U9']), {})
+  limited = false
+  assert.deepEqual(await s.slackPeople(fetcher, 'xoxp-1', 'TLIMIT', ['U9']), { U9: { name: 'ana', full: 'Ana Diaz' } })
+})

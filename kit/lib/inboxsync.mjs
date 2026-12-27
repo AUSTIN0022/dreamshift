@@ -850,26 +850,28 @@ export function slackConversations(hits) {
   return [...out.values()]
 }
 
-async function slackNames(fetcher, token, team, ids) {
-  const file = path.join(CACHE, `slack-users2-${team}.json`) // names, and `bot:<id>` for apps
+/** The workspace's people by id: name (Slack's display name first, as Slack shows it), full name, avatar (a public
+ *  address), bot. One cache file per workspace for the Inbox sync and the Slack view, each entry asked again after a
+ *  day; a lookup Slack refuses (a rate limit) is not stored, so it is asked again on the next read. */
+export async function slackPeople(fetcher, token, team, ids, now = Date.now()) {
+  const file = path.join(CACHE, `slack-people-${String(team).replace(/[^\w-]/g, '')}.json`)
   const cache = readJson(file, {})
   let changed = false
   for (const id of ids) {
-    if (cache[id]) continue
+    if (cache[id] && now - (cache[id].at ?? 0) < DAY) continue
     try {
       const u = (await slackCall(fetcher, token, 'users.info', { user: id })).user
-      cache[id] = u?.profile?.real_name || u?.real_name || u?.profile?.display_name || u?.name || id
-      if (u?.is_bot || u?.is_app_user) cache[`bot:${id}`] = '1'
+      cache[id] = { name: u?.profile?.display_name || u?.profile?.real_name || u?.real_name || u?.name || id, full: u?.profile?.real_name || u?.real_name || undefined, avatar: u?.profile?.image_72 || u?.profile?.image_48 || undefined, ...(u?.is_bot || u?.is_app_user ? { bot: true } : {}), at: now }
       changed = true
-    } catch {
-      cache[id] = id
-    }
+    } catch {}
   }
   if (changed) {
     fs.mkdirSync(CACHE, { recursive: true, mode: 0o700 })
     writeJson(file, cache)
   }
-  return cache
+  const out = {}
+  for (const id of ids) if (cache[id]) out[id] = { name: cache[id].name, ...(cache[id].full && cache[id].full !== cache[id].name ? { full: cache[id].full } : {}), ...(cache[id].avatar ? { avatar: cache[id].avatar } : {}), ...(cache[id].bot ? { bot: true } : {}) }
+  return out
 }
 
 export const slackToken = c => {
@@ -940,7 +942,12 @@ async function slackThreads(fetcher, token, auth, raw) {
     }
     if (cv.channel.is_im && cv.channel.user) ids.add(cv.channel.user)
   }
-  const names = await slackNames(fetcher, token, auth.team_id ?? 'team', [...ids])
+  const people = await slackPeople(fetcher, token, auth.team_id ?? 'team', [...ids])
+  const names = {}
+  for (const [id, p] of Object.entries(people)) {
+    names[id] = p.name
+    if (p.bot) names[`bot:${id}`] = '1'
+  }
   return raw.map(({ cv, msgs }) => slackThread(cv, msgs, me, names, auth.url))
 }
 
