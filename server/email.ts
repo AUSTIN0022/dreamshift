@@ -22,7 +22,7 @@ import nodemailer from 'nodemailer';
 import { readMediaFor } from './routes/media.ts';
 import { addChannelApi } from './routes/channels.ts';
 import { getPerson, isMultiplayer } from './people.ts';
-import { botTaken, claimCode, dropCodes, inOrder, inbound, overMaxFile, keyOf, linkCode, ownWords, personOfKey, registerChannel, saveFile, say, setAsideCode, store, MD_IMAGE, MD_WEB_LINK, type Channel, type InMsg } from './channels.ts';
+import { botTaken, claimCode, dropCodes, extOf, inOrder, inbound, overMaxFile, keyOf, linkCode, ownWords, personOfKey, registerChannel, saveFile, say, setAsideCode, store, MD_IMAGE, MD_WEB_LINK, type Channel, type InMsg } from './channels.ts';
 
 type Server = { host: string; port: number; secure: boolean };
 /**
@@ -720,7 +720,7 @@ export async function onMail(person: string | null, mail: ParsedMail, slim: InMs
       continue;
     }
     if (!audio && /^audio\//.test(a.contentType)) audio = a.content;
-    else got.push(saveFile(a.content, a.filename ?? `mail-${Date.now()}`, 'em', person));
+    else got.push(saveFile(a.content, a.filename ?? `mail-${Date.now()}.${extOf(a.contentType)}`, 'em', person));
   }
   if (!text && !audio && !got.length && !lost) return;
   await inbound(person, 'email', { text, own: command ?? (fresh ? said : parts.own), audio, files: got, native: { id }, lostFile: lost });
