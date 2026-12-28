@@ -80,6 +80,7 @@ import { FolderRefPicker } from "./FolderRef.tsx";
 import { atTrigger, insertFolder } from "./folderrefs.ts";
 import { QUICK_EMOJI, reactionChips, toggleReaction, type Reaction } from "./reactions.ts";
 import { getLang, serverText, uiLocale, translate, useT, useTN, whenAt } from "./i18n.ts";
+import { ownEnter } from "./typing.ts";
 import { citedEvent, repliesTo, splitCite } from "./cite.ts";
 import { SLASH_RUN, SlashMenu, type SlashRunDetail } from "./SlashMenu.tsx";
 import { commandText, isAgentCommand, matchSlash, slashAction, slashList, slashQuery, type Slash } from "./slash.ts";
@@ -1545,7 +1546,7 @@ function RewindDialog({ task, events, start, onClose, onRestored }: {
     if (!picked) {
       if (e.key === "ArrowDown" || e.key === "j") setCursor((c) => Math.min(list.length - 1, c + 1));
       else if (e.key === "ArrowUp" || e.key === "k") setCursor((c) => Math.max(0, c - 1));
-      else if (e.key === "Enter" && list[cursor]) setPicked(list[cursor].id);
+      else if (e.key === "Enter" && list[cursor] && !ownEnter(e)) setPicked(list[cursor].id);
       else return;
       e.preventDefault();
       return;

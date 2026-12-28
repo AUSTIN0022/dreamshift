@@ -31,7 +31,7 @@ import { SetTitle } from './Settings.tsx';
 import { SubscriptionOrder, type OrderHandle } from './SubscriptionOrder.tsx';
 import { serverText, uiLocale, t, useT, whenAt } from './i18n.ts';
 import { useConfirm } from './ConfirmDialog.tsx';
-import { inOverlay, escUsed } from './typing.ts';
+import { inOverlay, escUsed, ownEnter } from './typing.ts';
 import { accountLabel, agentIdOf, capHit, statusLoader } from './provideraccount.ts';
 import { inUseFromStatuses, rowInUse, type InUse } from './inuse.ts';
 import { roomOf } from './suborder.ts';
@@ -552,7 +552,7 @@ export function AccountSwitch({
   useEffect(() => {
     if (googleLogin.dialog || codexLogin.dialog || emailFor || choose || adding || keyFor || newEmail !== null) return;
     const onKey = (e: KeyboardEvent) => {
-      if (keyAway() || rowMenuOpen() || inOverlay(e)) return;
+      if (keyAway() || rowMenuOpen() || inOverlay(e) || ownEnter(e)) return;
       if (e.metaKey || e.ctrlKey || e.altKey) return;
       const cur = rows[active];
       const prov = cur?.type === 'prov' || cur?.type === 'pacct' ? cur.p : null;
@@ -1074,7 +1074,7 @@ export function CommandPalette({ commands, extra, onRun, onClose, placeholder }:
       const up = e.key === 'ArrowUp' || (e.ctrlKey && e.key === 'p');
       if (down) setActive((i) => Math.max(0, Math.min(shown.length - 1, i + 1)));
       else if (up) setActive((i) => Math.max(0, i - 1));
-      else if (e.key === 'Enter' && (e.target === searchRef.current || !(e.target instanceof HTMLButtonElement))) run(shown[active]);
+      else if (e.key === 'Enter' && !ownEnter(e)) run(shown[active]);
       else if (e.key === 'Escape' && q) {
         setQ('');
         searchRef.current?.focus();
@@ -1193,7 +1193,7 @@ export function RemindDialog({ title, current, onPick, onClear, onClose, heading
   useEffect(() => inputRef.current?.focus(), []);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (keyAway(inputRef.current)) return;
+      if (keyAway(inputRef.current) || ownEnter(e)) return;
       if (picker.current?.contains(e.target as Node) && e.key !== 'Escape') return;
       if (e.key === 'Tab' && !e.shiftKey && e.target === inputRef.current) {
         e.preventDefault();

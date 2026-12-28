@@ -19,6 +19,7 @@ import { SetRow } from "./Settings.tsx";
 import { failedList, localZone, REMIND_PRESETS, scheduledList, scheduledOf, secondsLeft, sendLaterPresets, waitingFollowUp, type FollowUp, type OutBody, type OutItem, type OutKind, type Remind, type UndoSeconds } from "./sendlater.ts";
 import { channelName, type InboxSource, type InboxThread } from "./inbox-rules.ts";
 import { InboxListSkeleton } from "./skeletons.tsx";
+import { ownEnter } from "./typing.ts";
 
 /** The Inbox's live message (InboxPage.tsx INBOX_EVENT; the same name, kept here so the two files do not import each other). */
 const INBOX_EVENT = "taskdesk:inbox";
@@ -506,7 +507,7 @@ export function ScheduledView({ sources, threads, onOpen, flash, badge }: { sour
   );
   useEffect(() => {
     const on = (e: KeyboardEvent) => {
-      if (e.metaKey || e.ctrlKey || e.altKey || document.querySelector(".scrim") || /^(INPUT|TEXTAREA)$/.test((document.activeElement as HTMLElement | null)?.tagName ?? "")) return;
+      if (e.metaKey || e.ctrlKey || e.altKey || ownEnter(e) || document.querySelector(".scrim") || /^(INPUT|TEXTAREA)$/.test((document.activeElement as HTMLElement | null)?.tagName ?? "")) return;
       const take = () => (e.preventDefault(), e.stopPropagation());
       const it = rows[sel];
       if (e.key === "j" || e.key === "ArrowDown") return take(), setCur(Math.min(rows.length - 1, sel + 1));
