@@ -322,6 +322,43 @@ test('a card goes out by email with its choices once', async () => {
   }
 });
 
+test('a picture pasted into the text of a mail reaches the agent as a file (#6158)', async () => {
+  const { DATA_DIR } = await import('./store.ts');
+  const { onMail } = await import('./email.ts');
+  const { readChat } = await import('./chatlog.ts');
+  const box = path.join(DATA_DIR, 'channels', 'email', 'local');
+  fs.mkdirSync(box, { recursive: true });
+  fs.writeFileSync(path.join(box, 'config.json'), JSON.stringify({ address: 'agent@example.com', allow: ['ada@example.com'], to: 'ada@example.com', thread: null, uidValidity: null, lastUid: 0 }));
+  fs.writeFileSync(path.join(box, 'secret.json'), JSON.stringify({ user: 'agent@example.com', password: 'app-password', imap: { host: 'imap.example.com', port: 993, secure: true }, smtp: { host: 'smtp.example.com', port: 465, secure: true }, authserv: ['example.com'] }));
+  // As Gmail on the web sends a screenshot pasted into the text: an image part with a Content-ID inside multipart/related.
+  const raw = [
+    'Authentication-Results: mx.example.com; dmarc=pass header.from=example.com',
+    'From: Ada <ada@example.com>',
+    'To: agent@example.com',
+    `Date: ${new Date().toUTCString()}`,
+    'Message-ID: <pasted@example.com>',
+    'Subject: Build error',
+    'Content-Type: multipart/related; boundary="rel"',
+    '',
+    '--rel',
+    'Content-Type: text/html; charset="UTF-8"',
+    '',
+    '<div>Why does this fail?<img src="cid:ii_1" alt="image.png"></div>',
+    '--rel',
+    'Content-Type: image/png; name="image.png"',
+    'Content-Disposition: inline; filename="image.png"',
+    'Content-Transfer-Encoding: base64',
+    'Content-ID: <ii_1>',
+    '',
+    Buffer.from('89504e470d0a1a0a', 'hex').toString('base64'),
+    '--rel--',
+    '',
+  ].join('\r\n');
+  await onMail(null, await simpleParser(raw));
+  const said = readChat(null).filter((e) => e.from === 'person').map((e) => e.text);
+  assert.match(said.at(-1) ?? '', /Attached files[\s\S]*image\.png/);
+});
+
 test('withRest cuts the rest of a long mail at 8000 characters and says how much is left', () => {
   const out = withRest('hi', 'a'.repeat(8005));
   assert.ok(out.includes(`[End of the rest of the mail]`));
