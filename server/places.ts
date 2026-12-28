@@ -246,10 +246,12 @@ export async function bringFolder(t: FolderTarget, cwd: string, log: (text: stri
   const origin = httpsOrigin(await t.git(cwd, ['remote', 'get-url', 'origin']));
   if (!origin) return mkdir(t.noOrigin?.(dir, cwd) ?? made);
   // Git answers in a folder below the repository's top too: the repository goes to its own path there first.
-  const sub = await t.git(cwd, ['rev-parse', '--show-prefix']);
+  // Only when the folder above is that top: a folder reached through a link stays as it was.
+  const [sub, top] = await Promise.all([t.git(cwd, ['rev-parse', '--show-prefix']), t.git(cwd, ['rev-parse', '--show-toplevel'])]);
   const full = `${path.resolve(cwd)}/`;
-  if (sub && full.endsWith(`/${sub}`)) {
-    await bringFolder(t, path.resolve(full.slice(0, -sub.length)), log);
+  const up = sub && full.endsWith(`/${sub}`) ? path.resolve(full.slice(0, -sub.length)) : '';
+  if (up && (await t.git(up, ['rev-parse', '--show-toplevel'])) === top) {
+    await bringFolder(t, up, log);
     return mkdir(made);
   }
   const branch = await t.git(cwd, ['rev-parse', '--abbrev-ref', 'HEAD']);

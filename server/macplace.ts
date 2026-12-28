@@ -78,24 +78,23 @@ export function macCwd(person: string | null, serverCwd: string): string {
   return path.posix.join(home, rel.split(path.sep).join('/'));
 }
 
-/** `git <args>` in a server folder, as its owner (their home is not the service's to read); '' when it fails. */
-function serverGit(person: string | null, cwd: string, args: string[]): Promise<string> {
+/** `git` in the folder, as its owner on a shared server (the service may not read their repository). */
+export function gitAs(person: string | null, cwd: string, args: string[]): Promise<string | null> {
   const p = person ? getPerson(person) : undefined;
   return new Promise((resolve) => {
-    if (p && isMultiplayer()) {
-      let out = '';
-      try {
-        const child = runAs(p, 'git', args, { cwd });
-        child.stdout?.setEncoding('utf8').on('data', (d: string) => (out += d));
-        child.stderr?.resume();
-        child.once('error', () => resolve(''));
-        child.once('close', (code) => resolve(code === 0 ? out.trim() : ''));
-      } catch {
-        resolve('');
-      }
-      return;
+    if (!p || !isMultiplayer()) return execFile('git', ['-C', cwd, ...args], { timeout: 5000 }, (e, out) => resolve(e ? null : String(out)));
+    let child: ReturnType<typeof runAs>;
+    try {
+      child = runAs(p, 'git', args, { cwd });
+    } catch {
+      return resolve(null);
     }
-    execFile('git', ['-C', cwd, ...args], { timeout: 5000 }, (e, o) => resolve(e ? '' : String(o).trim()));
+    let text = '';
+    child.stdout?.setEncoding('utf8').on('data', (d: string) => (text += d));
+    child.stderr?.resume();
+    const timer = setTimeout(() => child.kill(), 5000);
+    child.once('error', () => (clearTimeout(timer), resolve(null)));
+    child.once('close', (code) => (clearTimeout(timer), resolve(code === 0 ? text : null)));
   });
 }
 
@@ -115,7 +114,7 @@ export function prepareMacFolder(person: string | null, taskId: string, serverCw
   return bringFolder(
     {
       where: 'your computer',
-      git: (cwd, args) => serverGit(person, cwd, args),
+      git: async (cwd, args) => (await gitAs(person, cwd, args))?.trim() ?? '',
       dirOf: (cwd) => macCwd(person, cwd),
       run: async (script, label) => {
         const r = await execOnMac(person, { script, cwd: '~', taskId, label });
