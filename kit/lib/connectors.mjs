@@ -16,7 +16,7 @@ import { applyPluginServersQuietly } from './plugins.mjs'
 import { deleteSecret, getSecret, hasSecret, keychainRead, keychainWrite, promptSecret } from './secrets.mjs'
 import { CONNECTOR_NAME, appConnector, isGithubMcp } from './github.mjs'
 import { BIN, CACHE_DIR, CONFIG_DIR, HOME, NODE, UPDATING, expandKitPath, fail, fill, has, placeholders, readJson, slug, tryRun, writeJson } from './util.mjs'
-import { googleAccount, renameSignin, signinState } from './signin.mjs'
+import { googleAccount, signinState, signinsFile } from './signin.mjs'
 import { defOf } from './credseal.mjs'
 import { ms365Pin } from './msclient.mjs'
 import { cloudScopes, launcherArgs } from './googleclient.mjs'
@@ -297,6 +297,8 @@ export async function addConnector(input, { name: wanted, account, email, client
   connectors[name] = c
   save(connectors)
   dropGatewayLogin(name, c.url)
+  // Another program or address under the name: the tool list kept for the earlier one is not this one's.
+  if (!prev || defOf(prev) !== defOf(c)) keptAnswers.drop(name)
   const done = () => (details ? { name, kind: kindOf(c.login) ?? 'oauth', waitsFor: blockers(c) } : name)
   if (!noPrompt && !ensureSecrets(c, help)) {
     log(`Saved ${name}; missing key(s): ${missingSecrets(c).join(', ')}. Set them with taskdesk secret set NAME, then taskdesk apply.`)
@@ -317,18 +319,72 @@ export async function addConnector(input, { name: wanted, account, email, client
   return done()
 }
 
-// The gateway's sign-in (lib/gateway.mjs) is kept by name. A leftover under the new name is not this connector's.
-function renameGatewayLogin(from, to) {
-  const file = path.join(CONFIG_DIR, 'gateway-logins.json')
+const gatewayLogins = () => path.join(CONFIG_DIR, 'gateway-logins.json')
+
+/** The answers the gateway keeps for a connector at "Asks you" (protected.mjs readCache): initialize and its tools. */
+export const keptAnswersFile = (dir, name) => path.join(dir, 'protected-cache', `${name}.json`)
+
+// One entry of a file kept by connector name goes to `to` (null: it goes). A leftover under `to` is not this connector's.
+function moveEntry(file, from, to) {
   const all = readJson(file, {})
-  if (!all[from] && !all[to]) return false
-  const login = all[from]
+  if (!(from in all) && !(to && to in all)) return
+  const own = all[from]
   delete all[from]
-  delete all[to]
-  if (login) all[to] = login
+  if (to) delete all[to]
+  if (to && own) all[to] = own
   writeJson(file, all)
-  return Boolean(login)
 }
+const entryIn = file => ({ move: (from, to) => moveEntry(file(), from, to), drop: name => moveEntry(file(), name, null) })
+
+// The answers the gateway keeps at "Asks you": while the sign-in is sealed, all a chat sees the tools from.
+const keptAnswers = {
+  move(from, to) {
+    if (fs.existsSync(keptAnswersFile(CONFIG_DIR, from))) fs.renameSync(keptAnswersFile(CONFIG_DIR, from), keptAnswersFile(CONFIG_DIR, to))
+    else fs.rmSync(keptAnswersFile(CONFIG_DIR, to), { force: true })
+  },
+  drop: name => fs.rmSync(keptAnswersFile(CONFIG_DIR, name), { force: true }),
+}
+
+/**
+ * Everything the kit keeps by a connector's name besides connectors.json: `taskdesk rename` moves each to the new name,
+ * `taskdesk remove` drops each, so a connector added under a name after a remove never gets the earlier one's sign-in,
+ * sign-in limit or tool list (an add over a connector of another address or program drops its login and tool list). move(from, to, c): `c` is the record under the new name (its own paths may follow);
+ * drop(name, prev, remaining): `prev` was its record, `remaining` the connectors left.
+ */
+const NAME_STORES = [
+  // A Microsoft 365 connector's token cache in ms365/<name>/ (ms365Paths); a folder from before, shared by several, stays.
+  // First: it is the one that can fail, before anything else has moved. Its paths follow only when the folder can go too.
+  {
+    move(from, to, c) {
+      if (c.recipe !== 'ms365' || !c.env) return
+      const [oldDir, newDir] = [from, to].map(n => path.join(CONFIG_DIR, 'ms365', n))
+      const own = ['MS365_MCP_TOKEN_CACHE_PATH', 'MS365_MCP_SELECTED_ACCOUNT_PATH'].filter(k => c.env[k] && path.dirname(expandKitPath(c.env[k])) === oldDir)
+      if (!own.length || fs.existsSync(newDir)) return
+      if (fs.existsSync(oldDir)) {
+        fs.mkdirSync(path.dirname(newDir), { recursive: true, mode: 0o700 })
+        fs.renameSync(oldDir, newDir)
+      }
+      const nextPaths = ms365Paths(to)
+      for (const k of own) c.env[k] = nextPaths[k]
+    },
+    drop(name, prev, remaining) {
+      if (prev?.recipe !== 'ms365' || !prev.env?.MS365_MCP_TOKEN_CACHE_PATH) return
+      const ownDir = path.join(CONFIG_DIR, 'ms365', name)
+      const cacheDir = path.dirname(expandKitPath(prev.env.MS365_MCP_TOKEN_CACHE_PATH))
+      const shared = Object.values(remaining).some(o => o.env?.MS365_MCP_TOKEN_CACHE_PATH && path.dirname(expandKitPath(o.env.MS365_MCP_TOKEN_CACHE_PATH)) === ownDir)
+      if (cacheDir === ownDir && !shared) fs.rmSync(ownDir, { recursive: true, force: true })
+    },
+  },
+  // The gateway's OAuth sign-in (lib/gateway.mjs). addConnector drops it too when the name gets another address.
+  entryIn(gatewayLogins),
+  // The max-age limit and the time of the last sign-in (lib/signin.mjs).
+  entryIn(signinsFile),
+  keptAnswers,
+]
+/** `taskdesk rename`: what the kit keeps under `from` goes to `to`; `c` is the connector's record under its new name. */
+export const moveNameStores = (from, to, c) => NAME_STORES.forEach(s => s.move(from, to, c))
+/** `taskdesk remove`: what the kit kept under the name goes; `prev` was its record, `remaining` the connectors left. */
+export const dropNameStores = (name, prev, remaining) => NAME_STORES.forEach(s => s.drop(name, prev, remaining))
 
 /** The service part of a connector's name: its recipe, else the name without its account (linear-acme → linear). */
 export function serviceOf(name, c) {
@@ -364,23 +420,8 @@ export function renameConnector(from, to) {
   const moved = Object.fromEntries(Object.entries(logins).map(([k, v]) => [`${to}|${k.split('|')[1]}`, v]))
   const base = serviceOf(from, c)
   all[to] = { ...c, ...(c.env ? { env: { ...c.env } } : {}) }
-  // A Microsoft 365 connector keeps its cache in ms365/<name>/; rename moves it so reusing the old name never collides.
-  if (c.recipe === 'ms365' && c.env) {
-    const oldDir = path.join(CONFIG_DIR, 'ms365', from)
-    const newDir = path.join(CONFIG_DIR, 'ms365', to)
-    const nextPaths = ms365Paths(to)
-    let movedDir = false
-    for (const k of ['MS365_MCP_TOKEN_CACHE_PATH', 'MS365_MCP_SELECTED_ACCOUNT_PATH']) {
-      if (c.env[k] && path.dirname(expandKitPath(c.env[k])) === oldDir) {
-        all[to].env[k] = nextPaths[k]
-        movedDir = true
-      }
-    }
-    if (movedDir && fs.existsSync(oldDir) && !fs.existsSync(newDir)) {
-      fs.mkdirSync(path.dirname(newDir), { recursive: true, mode: 0o700 })
-      fs.renameSync(oldDir, newDir)
-    }
-  }
+  const gatewayLogin = Boolean(readJson(gatewayLogins(), {})[from])
+  moveNameStores(from, to, all[to])
   // A sealed sign-in stays sealed: Dreamshift keeps it under the connector's name and moves it to the new one on its
   // next read (server/connseal.ts sealWaiting), found by the names the connector had (`was`, newest last).
   if (c.sealed) all[to].was = [...(c.was ?? []).filter(n => n !== to), from].slice(-5)
@@ -389,8 +430,6 @@ export function renameConnector(from, to) {
   else delete all[to].account
   delete all[from]
   save(all)
-  const gatewayLogin = renameGatewayLogin(from, to)
-  renameSignin(from, to)
   const registered = !blockers(c).length
   if (registered) register(to, all[to])
   if (Object.keys(moved).length) restoreLogins(moved)
@@ -471,11 +510,9 @@ export function setLevel(name, level, { load = loadConnectors, store = save, reg
  * Else the gateway would send that token to whatever is added under the name next.
  */
 function dropGatewayLogin(name, url) {
-  const file = path.join(CONFIG_DIR, 'gateway-logins.json')
-  const all = readJson(file, {})
-  if (!all[name] || (url && (all[name].serverUrl ?? '').replace(/\/+$/, '') === url.replace(/\/+$/, ''))) return
-  delete all[name]
-  writeJson(file, all)
+  const at = readJson(gatewayLogins(), {})[name]?.serverUrl
+  if (url && (at ?? '').replace(/\/+$/, '') === url.replace(/\/+$/, '')) return
+  moveEntry(gatewayLogins(), name, null)
 }
 
 export function removeConnector(name) {
@@ -484,13 +521,8 @@ export function removeConnector(name) {
   const existed = name in connectors
   delete connectors[name]
   save(connectors)
-  dropGatewayLogin(name)
-  if (prev?.recipe === 'ms365' && prev.env?.MS365_MCP_TOKEN_CACHE_PATH) {
-    const ownDir = path.join(CONFIG_DIR, 'ms365', name)
-    const cacheDir = path.dirname(expandKitPath(prev.env.MS365_MCP_TOKEN_CACHE_PATH))
-    const shared = Object.values(connectors).some(o => o.env?.MS365_MCP_TOKEN_CACHE_PATH && path.dirname(expandKitPath(o.env.MS365_MCP_TOKEN_CACHE_PATH)) === ownDir)
-    if (cacheDir === ownDir && !shared) fs.rmSync(ownDir, { recursive: true, force: true })
-  }
+  // Its sign-in, its limit and its kept tool list go too: a connector added later under the name is another one.
+  dropNameStores(name, prev, connectors)
   const gone = unregister(name) || existed
   for (const l of applyPluginServersQuietly()) console.log(l)
   return gone
