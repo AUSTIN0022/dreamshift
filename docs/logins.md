@@ -1009,3 +1009,8 @@ The automation (once per iPhone): Shortcuts › Automation › + › Message ›
 "TAN" and "Bestätigung") › Run Immediately › action "Keep SMS Code for Dreamshift" with Message = Shortcut Input ›
 Content and Sender = Shortcut Input › Sender. The intent keeps only the code and the sender, 10 minutes, in this
 device's Keychain (`SMSInbox`), and posts a local notification when an agent waits for a code. It sends nothing.
+
+The code inside a message is found the same way on both phones: the first 4–8 digits after a word that names a code
+("Code", "TAN", "OTP", "código"), else a number right after a colon, else the first number; dates, times, amounts,
+phone numbers and masked card ends never count. The words are one list, `web/sms.words.json`, which the login fill
+also uses to find a website's code field.

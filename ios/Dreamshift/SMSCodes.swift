@@ -15,38 +15,87 @@ import UserNotifications
 
 // MARK: - The code inside a message
 
-/// The likeliest code in an SMS, without words of any language (android vault/Sms.kt SmsCode; both run
-/// web/sms.cases.json). A code is 4–8 digits (also "123 456" / "123-456") that is no date, time, decimal, phone number,
-/// percentage, number after # or a masked card or account end (XX4321, **** 4321), and not next to a currency sign. A
-/// number next to a currency code (1500 HNL, INR 1500) or right before a colon ("Order 123456:") comes last, one right
-/// after a colon ("OTP: 482913") first; else the first number.
+/// The code inside an SMS (android vault/Sms.kt SmsCode; both run web/sms.cases.json). The words that name a sign-in
+/// code are data, web/sms.words.json (a resource of the app), never this source.
+///
+/// The rule reads the text with every decimal digit of any script as 0–9, every space or line break as one space, a word
+/// break between a small and a capital letter ("smsTAN") and the words of a code that is no sign-in code ("promo code")
+/// left out. A code is 4–8 digits (also "123 456" / "123-456") that is no date, time, decimal, phone number, percentage,
+/// number after # or masked card or account end (XX4321, **** 4321), and no amount (next to a currency sign or a
+/// currency code: 1500 HNL, INR 1500). The first one after a code word wins; else one right after a colon; else the
+/// first one; one right before a colon ("Order 123456:") comes last.
 enum SMSCode {
     private static let number = try? NSRegularExpression(pattern: #"(?<![\d+#№])(?<!\d[ -])(?<!\d[.,:/])(?<!\p{Sc})(?<!\p{Sc} )(?<![xX*•]{2})(?<![xX*•]{2} )(\d{3,4}[ -]\d{3,4}|\d{4,8})(?!\d)(?![ -]\d)(?![.,:/]\d)(?! ?[%\p{Sc}])"#)
     private static let codeBefore = try? NSRegularExpression(pattern: #"(?<!\p{L})(\p{Lu}{3}) ?$"#)
     private static let codeAfter = try? NSRegularExpression(pattern: #"^ ?(\p{Lu}{3})(?!\p{L})"#)
     private static let currencies = Set(Locale.Currency.isoCurrencies.map(\.identifier))
+    private static let space = try? NSRegularExpression(pattern: #"[\t\n\x0B\f\r\x{85}\p{Z}]+"#)
+    private static let camel = try? NSRegularExpression(pattern: #"(\p{Ll})(\p{Lu})"#)
+
+    private struct List: Decodable { var code: [String]; var notCode: [String] }
+    private static let words: (code: NSRegularExpression, notCode: NSRegularExpression)? = {
+        guard let url = Bundle.main.url(forResource: "sms.words", withExtension: "json"),
+              let data = try? Data(contentsOf: url), let list = try? JSONDecoder().decode(List.self, from: data),
+              let code = try? NSRegularExpression(pattern: pattern(list.code), options: .caseInsensitive),
+              let notCode = try? NSRegularExpression(pattern: pattern(list.notCode), options: .caseInsensitive) else { return nil }
+        return (code, notCode)
+    }()
+
+    /// A list of the word file as one pattern: whole words, `*` any letters, a space up to three other characters.
+    private static func pattern(_ list: [String]) -> String {
+        "(?<!\\p{L})(?:" + list.map { entry in entry.map { c in c == "*" ? "\\p{L}*" : c == " " ? "[^\\p{L}\\p{N}]{0,3}" : String(c) }.joined() }.joined(separator: "|") + ")(?!\\p{L})"
+    }
+
+    /// Every decimal digit of any script as 0–9.
+    private static func digits(_ s: String) -> String {
+        var out = String.UnicodeScalarView()
+        for u in s.unicodeScalars {
+            if u.properties.numericType == .decimal, let v = u.properties.numericValue { out.append(contentsOf: String(Int(v)).unicodeScalars) } else { out.append(u) }
+        }
+        return String(out)
+    }
+
+    private static func replace(_ re: NSRegularExpression?, _ s: String, _ with: String) -> String {
+        re?.stringByReplacingMatches(in: s, range: NSRange(location: 0, length: (s as NSString).length), withTemplate: with) ?? s
+    }
+
+    private static func read(_ text: String) -> String {
+        let t = replace(space, digits(text), " ").trimmingCharacters(in: CharacterSet(charactersIn: " "))
+        return replace(words?.notCode, replace(camel, t, "$1 $2"), ";")
+    }
 
     static func extract(_ text: String) -> String? {
-        let ns = text.replacingOccurrences(of: "\u{00A0}", with: " ") as NSString
-        guard let number, let codeBefore, let codeAfter else { return nil }
+        guard let number, let codeBefore, let codeAfter, let words else { return nil }
+        let t = read(text), ns = t as NSString
+        let all = NSRange(location: 0, length: ns.length)
         func currency(_ re: NSRegularExpression, _ s: String) -> Bool {
             let n = s as NSString
             guard let m = re.firstMatch(in: s, range: NSRange(location: 0, length: n.length)) else { return false }
             return currencies.contains(n.substring(with: m.range(at: 1)))
         }
+        let ends = words.code.matches(in: t, range: all).map { $0.range.location + $0.range.length }
         var best: (code: String, score: Int)?
-        for m in number.matches(in: ns as String, range: NSRange(location: 0, length: ns.length)) {
+        var prev = 0
+        for m in number.matches(in: t, range: all) {
             let c = clean(ns.substring(with: m.range(at: 1)))
             guard (4 ... 8).contains(c.count) else { continue }
             let before = ns.substring(to: m.range.location), after = ns.substring(from: m.range.location + m.range.length)
-            let amount = currency(codeBefore, before) || currency(codeAfter, after)
-            let score = amount || after.hasPrefix(":") ? 0 : before.trimmingCharacters(in: .whitespaces).hasSuffix(":") ? 2 : 1
+            if currency(codeBefore, before) || currency(codeAfter, after) { continue }
+            let trim = CharacterSet(charactersIn: " ")
+            let score = ends.contains { (prev ... m.range.location).contains($0) } ? 3
+                : before.trimmingCharacters(in: trim).hasSuffix(":") ? 2
+                : after.trimmingCharacters(in: trim).hasPrefix(":") ? 0 : 1
+            prev = m.range.location + m.range.length
             if score > (best?.score ?? -1) { best = (c, score) }
         }
         return best?.code
     }
 
-    static func clean(_ s: String) -> String { s.filter { $0.isNumber || $0.isLetter } }
+    /// A code as typed or found: its letters and digits (0–9).
+    static func clean(_ s: String) -> String {
+        let letters: Set<Unicode.GeneralCategory> = [.uppercaseLetter, .lowercaseLetter, .titlecaseLetter, .modifierLetter, .otherLetter]
+        return String(String.UnicodeScalarView(digits(s).unicodeScalars.filter { ("0" ... "9").contains($0) || letters.contains($0.properties.generalCategory) }))
+    }
 }
 
 // MARK: - Kept codes (this iPhone only, 10 minutes)

@@ -1,5 +1,5 @@
 {
-  "about": "The code inside an SMS (android vault/Sms.kt SmsCode, ios SMSCodes.swift SMSCode): one rule without words of any language. Android's SmsCodeTest and the iPhone's SMSCodeTests run every case.",
+  "about": "The code inside an SMS (android vault/Sms.kt SmsCode, ios SMSCodes.swift SMSCode) with the words of web/sms.words.json: Android's SmsCodeTest and the iPhone's SMSCodeTests run every case of `cases`. `labels`: whether a field's words name a sign-in code (server/codewords.ts for the login and card fill, Android's autofill SmsCode.names), run by server/codewords.test.ts and Android's SmsCodeTest.",
   "cases": [
     { "text": "Ihre smsTAN für die Anmeldung bei der TK lautet: 482913", "want": "482913" },
     { "text": "Your verification code is 123 456. Do not share it.", "want": "123456" },
@@ -18,9 +18,35 @@
     { "text": "Ihr Bestätigungscode 5512 für Auftrag 123456", "want": "5512" },
     { "text": "Order 123456: your verification code is 998877", "want": "998877" },
     { "text": "Your Uber code: 4821. Reply STOP to 123456", "want": "4821" },
-    { "text": "Ruf uns an unter +1 555 0100", "want": null },
+    { "text": "Promo code 123456. Your code is 998877", "want": "998877" },
+    { "text": "Pedido 123456. Su código es 998877", "want": "998877" },
+    { "text": "AUFTRAG 123456, BESTÄTIGUNG 5512", "want": "5512" },
+    { "text": "Commande 123456\u202f: votre code est 998877", "want": "998877" },
+    { "text": "Réf.\u00a0123456\u00a0: 998877", "want": "998877" },
+    { "text": "Your code is\n482913", "want": "482913" },
+    { "text": "رقم الطلب: ٤٨٢٩١٣", "want": "482913" },
+    { "text": "  482913  ", "want": "482913" },
+    { "text": "Ruf uns an unter +49 30 0000 0000", "want": null, "note": "a phone group is no code (private-scan: allow fake number)" },
     { "text": "Betrag 1250,00 EUR wurde gebucht", "want": null },
     { "text": "$1500 paid with card **** 4321", "want": null },
     { "text": "Hallo, wie geht's?", "want": null }
+  ],
+  "labels": [
+    { "text": "One-time code", "want": true },
+    { "text": "otpCode", "want": true },
+    { "text": "otp1", "want": true },
+    { "text": "smsTan", "want": true },
+    { "text": "Bestätigungscode", "want": true },
+    { "text": "Código de verificación", "want": true },
+    { "text": "verification_code", "want": true },
+    { "text": "Security code", "want": true },
+    { "text": "Enter the 6-digit code", "want": true },
+    { "text": "Promo code", "want": false },
+    { "text": "postal-code", "want": false },
+    { "text": "Gutscheincode", "want": false },
+    { "text": "Gift card code", "want": false },
+    { "text": "couponCode", "want": false },
+    { "text": "Email", "want": false },
+    { "text": "Phone number", "want": false }
   ]
 }

@@ -44,6 +44,9 @@ targets:
       # The demo's sample tasks (Demo.swift), the same file the web, the desktop app and Android read.
       - path: ../web/demo.json
         buildPhase: resources
+      # The words that name a sign-in code (SMSCode), the same file Android and the server's login and card fill read.
+      - path: ../web/sms.words.json
+        buildPhase: resources
       # The official 1Password SDK + server/vaultops.cjs (OnePassword.swift), fetched by scripts/onepassword-sdk-ios.sh.
       - path: OnePasswordSDK
         type: folder

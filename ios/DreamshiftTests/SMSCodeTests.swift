@@ -1,7 +1,8 @@
 import XCTest
 @testable import Dreamshift
 
-/// The code inside an SMS (SMSCodes.swift): every case of web/sms.cases.json, which Android's SmsCodeTest runs too.
+/// The code inside an SMS (SMSCodes.swift, with the app's web/sms.words.json): every case of web/sms.cases.json's
+/// `cases`, which Android's SmsCodeTest runs too.
 final class SMSCodeTests: XCTestCase {
     struct File: Decodable {
         var cases: [Case]

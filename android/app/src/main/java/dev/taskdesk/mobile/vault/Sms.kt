@@ -13,13 +13,21 @@ import com.google.android.gms.auth.api.phone.SmsRetriever
 import com.google.android.gms.common.api.CommonStatusCodes
 import com.google.android.gms.common.api.Status
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 
 /**
- * The likeliest code in an SMS, without words of any language (ios SMSCode.extract; both run web/sms.cases.json).
- * A code is 4–8 digits (also "123 456" / "123-456") that is no date, time, decimal, phone number, percentage, number
- * after # or a masked card or account end (XX4321, **** 4321), and not next to a currency sign. A number next to a
- * currency code (1500 HNL, INR 1500) or right before a colon ("Order 123456:") comes last, one right after a colon
- * ("OTP: 482913") first; else the first number.
+ * The code inside an SMS, and which words name a sign-in code (ios SMSCode; both run web/sms.cases.json). The words are
+ * data, web/sms.words.json (the app's asset, [init]; the unit tests read it from their resources), never this source.
+ *
+ * The rule reads the text with every decimal digit of any script as 0–9, every space or line break as one space, a word
+ * break between a small and a capital letter ("smsTAN") and the words of a code that is no sign-in code ("promo code")
+ * left out. A code is 4–8 digits (also "123 456" / "123-456") that is no date, time, decimal, phone number, percentage,
+ * number after # or masked card or account end (XX4321, **** 4321), and no amount (next to a currency sign or a
+ * currency code: 1500 HNL, INR 1500). The first one after a code word wins; else one right after a colon; else the
+ * first one; one right before a colon ("Order 123456:") comes last.
  */
 object SmsCode {
     private const val NUM = """(\d{3,4}[ -]\d{3,4}|\d{4,8})"""
@@ -30,25 +38,68 @@ object SmsCode {
     private val codeBefore = Regex("""(?<!\p{L})(\p{Lu}{3}) ?$""")
     private val codeAfter = Regex("""^ ?(\p{Lu}{3})(?!\p{L})""")
     private val currencies by lazy { java.util.Currency.getAvailableCurrencies().map { it.currencyCode }.toSet() }
+    private val space = Regex("""[\t\n\x0B\f\r\x{85}\p{Z}]+""")
+    private val camel = Regex("""(\p{Ll})(\p{Lu})""")
 
-    fun extract(text: String): String? {
-        val t = text.replace('\u00A0', ' ')
-        return number.findAll(t)
-            .map { m -> m to clean(m.groupValues[1]) }
-            .filter { (_, c) -> c.length in 4..8 }
-            .maxByOrNull { (m, _) ->
-                val before = t.substring(0, m.range.first)
-                val after = t.substring(m.range.last + 1)
-                val amount = listOfNotNull(codeBefore.find(before), codeAfter.find(after)).any { it.groupValues[1] in currencies }
-                when {
-                    amount || after.startsWith(":") -> 0
-                    before.trimEnd().endsWith(":") -> 2
-                    else -> 1
-                }
-            }?.second
+    private class Words(val code: Regex, val notCode: Regex)
+    private var source: () -> String? = { SmsCode::class.java.classLoader?.getResourceAsStream("sms.words.json")?.use { it.bufferedReader().readText() } }
+    @Volatile private var words: Words? = null
+
+    /** At app start: the word list from the app's assets (app/build.gradle.kts `demoAssets` copies it there). */
+    fun init(ctx: Context) {
+        val app = ctx.applicationContext
+        synchronized(this) { source = { app.assets.open("sms.words.json").use { it.bufferedReader().readText() } }; words = null }
     }
 
-    fun clean(s: String) = s.filter { it.isLetterOrDigit() }
+    private fun words(): Words = words ?: synchronized(this) {
+        words ?: run {
+            val o = Json.parseToJsonElement(source() ?: error("no sms.words.json")).jsonObject
+            fun re(key: String) = Regex(pattern(o[key]!!.jsonArray.map { it.jsonPrimitive.content }), RegexOption.IGNORE_CASE)
+            Words(re("code"), re("notCode")).also { words = it }
+        }
+    }
+
+    /** A list of the word file as one pattern: whole words, `*` any letters, a space up to three other characters. */
+    private fun pattern(list: List<String>) = list.joinToString("|", """(?<!\p{L})(?:""", """)(?!\p{L})""") { e ->
+        e.map { c -> when (c) { '*' -> """\p{L}*"""; ' ' -> """[^\p{L}\p{N}]{0,3}"""; else -> c.toString() } }.joinToString("")
+    }
+
+    /** Every decimal digit of any script as 0–9. */
+    private fun digits(s: String) = buildString {
+        s.codePoints().forEach { c -> if (Character.getType(c) == Character.DECIMAL_DIGIT_NUMBER.toInt()) append('0' + Character.digit(c, 10)) else appendCodePoint(c) }
+    }
+
+    private fun read(text: String) = words().notCode.replace(camel.replace(digits(text).replace(space, " ").trim(' '), "$1 $2"), ";")
+
+    /** A field's words (its label, name, id, hint) name a sign-in code. */
+    fun names(label: String): Boolean = words().code.containsMatchIn(read(label))
+
+    fun extract(text: String): String? {
+        val t = read(text)
+        val ends = words().code.findAll(t).map { it.range.last + 1 }.toList()
+        var best: String? = null
+        var top = -1
+        var prev = 0
+        for (m in number.findAll(t)) {
+            val c = clean(m.groupValues[1])
+            if (c.length !in 4..8) continue
+            val before = t.substring(0, m.range.first)
+            val after = t.substring(m.range.last + 1)
+            if (listOfNotNull(codeBefore.find(before), codeAfter.find(after)).any { it.groupValues[1] in currencies }) continue
+            val score = when {
+                ends.any { it in prev..m.range.first } -> 3
+                before.trimEnd(' ').endsWith(":") -> 2
+                after.trimStart(' ').startsWith(":") -> 0
+                else -> 1
+            }
+            prev = m.range.last + 1
+            if (score > top) { best = c; top = score }
+        }
+        return best
+    }
+
+    /** A code as typed or found: its letters and digits (0–9). */
+    fun clean(s: String) = buildString { digits(s).codePoints().forEach { if (Character.isLetter(it) || it in '0'.code..'9'.code) appendCodePoint(it) } }
 }
 
 /** A code from an SMS the person let the app read (SMS User Consent), on this phone only, for 10 minutes. */

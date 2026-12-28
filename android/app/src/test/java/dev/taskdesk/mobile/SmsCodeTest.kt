@@ -3,6 +3,7 @@ package dev.taskdesk.mobile
 import dev.taskdesk.mobile.vault.Slug
 import dev.taskdesk.mobile.vault.SmsCode
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.boolean
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
@@ -11,16 +12,26 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** The code inside an SMS: every case of web/sms.cases.json, which the iPhone's SMSCodeTests run too. */
+/** The code inside an SMS and the words of a code field: every case of web/sms.cases.json (the iPhone's SMSCodeTests
+ *  run its `cases`, server/codewords.test.ts its `labels`). */
 class SmsCodeTest {
+    private val file = Json.parseToJsonElement(javaClass.classLoader!!.getResource("sms.cases.json")!!.readText()).jsonObject
+
     @Test
     fun codes() {
-        val file = Json.parseToJsonElement(javaClass.classLoader!!.getResource("sms.cases.json")!!.readText()).jsonObject
         val cases = file["cases"]!!.jsonArray.map { it.jsonObject }
         assertTrue(cases.size > 10)
         for (c in cases) {
             val text = c["text"]!!.jsonPrimitive.content
             assertEquals(text, c["want"]!!.jsonPrimitive.contentOrNull, SmsCode.extract(text))
+        }
+    }
+
+    @Test
+    fun labels() {
+        for (c in file["labels"]!!.jsonArray.map { it.jsonObject }) {
+            val text = c["text"]!!.jsonPrimitive.content
+            assertEquals(text, c["want"]!!.jsonPrimitive.boolean, SmsCode.names(text))
         }
     }
 
