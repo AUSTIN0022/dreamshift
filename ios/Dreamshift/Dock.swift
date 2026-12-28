@@ -1011,11 +1011,10 @@ struct FoldedCard: View {
         if animateLocally { withAnimation(.snappy) { toggle() } } else { toggle() }
     }
 
-    /// The question as one plain line (web/headline.ts `plainLine`): heading and quote marks at a line's start,
-    /// emphasis and backticks out, line breaks as spaces.
+    /// The question as one plain line, for its accessibility hint: every line `unmarkedLine`, line breaks as spaces.
     static func plainLine(_ md: String) -> String {
         md.split(separator: "\n", omittingEmptySubsequences: false)
-            .map { String($0).replacingOccurrences(of: #"^\s*(?:>\s*|#{1,6}(?:\s+|$))*"#, with: "", options: .regularExpression).noMarks.trimmingCharacters(in: .whitespaces) }
+            .map { String($0).unmarkedLine }
             .filter { !$0.isEmpty }
             .joined(separator: " ")
     }
@@ -1297,9 +1296,7 @@ enum CardFold {
     /// The first line with text, without Markdown marks (web/dock.ts `firstLine`): `#`/`>` only where they start a
     /// heading or a quote.
     static func firstLine(_ t: String) -> String {
-        t.components(separatedBy: "\n").lazy
-            .map { $0.replacingOccurrences(of: #"^\s*(?:>\s*|#{1,6}(?:\s+|$))*"#, with: "", options: .regularExpression).noMarks.trimmingCharacters(in: .whitespacesAndNewlines) }
-            .first { !$0.isEmpty } ?? ""
+        t.components(separatedBy: "\n").lazy.map(\.unmarkedLine).first { !$0.isEmpty } ?? ""
     }
 }
 
@@ -1470,6 +1467,23 @@ struct FoldedOpenCard: View {
 enum DockRules {
     static func movesOn(_ e: ChatEvent) -> Bool {
         e.kind == "user" && (e.handover == true || (e.by != "system" && e.by != "orchestrator")) && e.explain != true && e.asks != true && e.mode != "wait" && e.voice?.state != "empty"
+    }
+
+    /// A person's message below an open card closes it (web/dock.ts `closesCard`): any message, also a question the
+    /// agent only answers or a voice message still on its way; not an Explain, not Dreamshift's or an agent's messages,
+    /// not a voice message in which nothing was said.
+    static func closesCard(_ e: ChatEvent) -> Bool {
+        e.kind == "user" && e.explain != true && e.by == "person" && e.voice?.state != "empty"
+    }
+
+    /// The question card a person's message below it answers (web/dock.ts `answeredBelow`): the newest question card
+    /// (not a proposal) above their last message. It leaves the dock at once, before Dreamshift marks it answered, and
+    /// shows right above that message; an older open card (one that waits for the computer) stays open. The cases of
+    /// web/dock.cases.json "open" and web/chatrows.cases.json.
+    static func answeredBelow(_ events: [ChatEvent]) -> Set<String> {
+        guard let last = events.lastIndex(where: closesCard),
+              let card = events[..<last].last(where: { $0.kind == "ask" && $0.proposal == nil }) else { return [] }
+        return [card.id]
     }
 
     /// Open bug-report offer cards (`proposal.kind == "bug"`) superseded by a later `done` card or by a person's direct

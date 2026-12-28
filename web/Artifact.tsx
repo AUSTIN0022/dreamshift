@@ -26,7 +26,7 @@ import { attachShot, flashNote, shotName } from "./shot.ts";
 import { AreaSelect, type Rect } from "./AreaSelect.tsx";
 import { pickScript, type Picked } from "./picker.ts";
 import { quietInPage } from "./quiet.ts";
-import { isTyping } from "./typing.ts";
+import { isTyping, escUsed } from "./typing.ts";
 import { t, useT, useTN } from "./i18n.ts";
 import { localBrowserAddress, localBrowserFailure, restartAsk } from "./localbrowser.ts";
 import { claudeSignInPage, isArtifact } from "./artifacts.ts";
@@ -1557,12 +1557,11 @@ function PickComment({ pick, view, onDone }: { pick: Picked; view: HTMLElement |
           aria-label={tr("Comment for the agent")}
           onChange={(e) => setText(e.target.value)}
           onKeyDown={(e) => {
-            if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+            if (e.key === "Enter" && !e.shiftKey) {
               e.preventDefault();
               send();
             } else if (e.key === "Escape") {
-              e.preventDefault();
-              e.stopPropagation();
+              escUsed(e);
               onDone(null);
             }
           }}

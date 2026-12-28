@@ -30,13 +30,13 @@ import { RadioGroup, RadioGroupItem } from "./components/ui/radio-group.tsx";
 import { Popover, PopoverAnchor, PopoverContent, PopoverTrigger } from "./components/ui/popover.tsx";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger, menuItem } from "./components/ui/dropdown-menu.tsx";
 import { needsYou } from "./view.ts";
-import { LANES, STATUS_NAMES, whoShown, todoStyleOf, dueSections, othersShown, type TodoStyle, PRIORITY_NAMES, NO_LABEL, ORDER_FIELDS, PROPS, DEFAULT_GROUP, FIXED_KEYS, addBodyFor, byDone, cleanGroupBy, cleanHidden, cleanOrderDir, cleanOrderField, cleanWho, displayChanged, doneLast, dropFields, duplicateLabel, existingGroup, groupingsFor, groupIssues, hasDirection, nextGroupBy, orderSorter, recentEnough, uniqueOrder, DONE_WINDOWS, DEFAULT_DONE_WINDOW, doneWindowMs, doneWindowOf, type DoneWindow, type GroupBy, type Layout, type OrderDir, type OrderField, type Prop, dropInto, issueBack, issueChangeText, laneOf, boardLaneIds, peopleLaneName, matches, nextWho, quickAddHow, shownFor, mineGroupIds, type AddTarget, type LaneId, type Who } from "./issues.ts";
+import { ISSUE_STATUSES, LANES, STATUS_NAMES, whoShown, todoStyleOf, dueSections, othersShown, type TodoStyle, PRIORITY_NAMES, NO_LABEL, ORDER_FIELDS, PROPS, DEFAULT_GROUP, FIXED_KEYS, addBodyFor, byDone, cleanGroupBy, cleanHidden, cleanOrderDir, cleanOrderField, cleanWho, displayChanged, doneLast, dropFields, duplicateLabel, existingGroup, groupingsFor, groupIssues, hasDirection, nextGroupBy, orderSorter, recentEnough, uniqueOrder, DONE_WINDOWS, DEFAULT_DONE_WINDOW, doneWindowMs, doneWindowOf, type DoneWindow, type GroupBy, type Layout, type OrderDir, type OrderField, type Prop, dropInto, issueBack, issueChangeText, laneOf, boardLaneIds, peopleLaneName, matches, nextWho, quickAddHow, shownFor, mineGroupIds, type AddTarget, type LaneId, type Who } from "./issues.ts";
 import { GROUP_COLORS, REMIND_STEPS, dueLabel, hasTime, remindLabel } from "./todos.ts";
 import { NEW_TODO, TODOS_EVENT } from "./Todos.tsx";
-import { record, undoable } from "./undo.ts";
+import { record, undoable, undoNewChat } from "./undo.ts";
 import { clip } from "./imagerefs.ts";
 import { serverText, t, useT } from "./i18n.ts";
-import { isTyping, inField, inOverlay, ownEsc } from "./typing.ts";
+import { isTyping, inField, inOverlay, ownEsc, escUsed } from "./typing.ts";
 import "./css/todos-simple.css";
 
 /** After an undo: every list of to-dos loads again (this page, the sidebar). */
@@ -63,10 +63,9 @@ const store = {
 export { TODOS_WHO, TODOS_ORDER, TODOS_GROUP, TODOS_DISPLAY } from "./issues.ts";
 export { PriorityIcon } from "./PriorityIcon.tsx";
 import { PriorityIcon } from "./PriorityIcon.tsx";
-import { TODOS_WHO, TODOS_ORDER, TODOS_GROUP, TODOS_DISPLAY, TODO_KEYS, keysReach, blockState, byIdOf, waitsFor, type Blocking } from "./issues.ts";
+import { TODOS_WHO, TODOS_ORDER, TODOS_GROUP, TODOS_DISPLAY, TODO_KEYS, keysReach, blockState, byIdOf, nextStatus, waitsFor, type Blocking } from "./issues.ts";
 import { BlockedBy, WaitChip } from "./IssueBlockers.tsx";
 
-const STATUS_ORDER: IssueStatus[] = ["backlog", "todo", "progress", "review", "done", "canceled"];
 const DAY = 86_400_000;
 /** The service says the person's settings changed (web/App.tsx sends it). */
 const SETTINGS_EVENT = "taskdesk:settings";
@@ -154,7 +153,7 @@ function TagPick({ value, onChange, tags, onPick }: { value: string; onChange: (
               if (e.key === "ArrowDown") (e.preventDefault(), setHi((h) => Math.min(rows.length - 1, h + 1)));
               else if (e.key === "ArrowUp") (e.preventDefault(), setHi((h) => Math.max(0, h - 1)));
               else if (e.key === "Enter") (e.preventDefault(), rows[hi] ? pick(rows[hi].name) : value.trim() && pick(value.trim()));
-              else if (e.key === "Escape") { e.stopPropagation(); cancelled.current = true; onChange(""); (e.target as HTMLInputElement).blur(); }
+              else if (e.key === "Escape") { escUsed(e); cancelled.current = true; onChange(""); (e.target as HTMLInputElement).blur(); }
             }}
           />
         </span>
@@ -444,8 +443,7 @@ export function IssuesPage({ tasks, tasksLoaded = true, multi, onOpenTask, flash
         tr("Handed “{text}” to an agent", { text: clip(i.text, 40) }),
         () => api.todoTask({ id: i.id }),
         async (t) => {
-          await api.action(t.id, "stop").catch(() => {});
-          await api.action(t.id, "delete");
+          await undoNewChat(t.id, api);
           reloadTodos();
         },
       )
@@ -624,7 +622,6 @@ export function IssuesPage({ tasks, tasksLoaded = true, multi, onOpenTask, flash
   useEffect(() => {
     const typing = () => isTyping();
     const on = (e: KeyboardEvent) => {
-      if (e.isComposing) return;
       // Display's own keys while it is open (each shows in its row's tooltip): G grouping, O ordering, R direction, 0 back
       // to the defaults; V, F and D as on the page, also with the focus inside it (Esc: Radix closes it). Not while one
       // of its dropdowns is open or the focus is in a field.
@@ -710,7 +707,7 @@ export function IssuesPage({ tasks, tasksLoaded = true, multi, onOpenTask, flash
         return t ? onOpenTask(t) : keyState.current.handOff(i);
       }
       if (s.simple && (k === "s" || k === "p")) return;
-      if (k === "s") return take(), void edit(i, { status: STATUS_ORDER[(STATUS_ORDER.indexOf(i.status) + 1) % 5] });
+      if (k === "s") return take(), void edit(i, { status: nextStatus(i.status) });
       if (k === "p") return take(), void edit(i, { priority: (i.priority + 1) % 5 });
       if (k === "m") return take(), void edit(i, { assignee: me, ...(i.status === "backlog" ? { status: "todo" as const } : {}) });
       if (k === "Backspace" || k === "Delete") return take(), remove(i);
@@ -1041,7 +1038,7 @@ export function IssuesPage({ tasks, tasksLoaded = true, multi, onOpenTask, flash
               </IconButton>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="start" onClick={(e) => e.stopPropagation()}>
-              {STATUS_ORDER.map((s) => (
+              {ISSUE_STATUSES.map((s) => (
                 <DropdownMenuItem key={s} onSelect={() => { if (i.status !== s) void edit(i, { status: s }); }}>
                   <StatusIcon s={s} /> {tr(STATUS_NAMES[s])}
                   {i.status === s && <I.check />}
@@ -1314,7 +1311,7 @@ export function IssuesPage({ tasks, tasksLoaded = true, multi, onOpenTask, flash
             </DropdownMenuTrigger>
             <DropdownMenuContent>
             <DropdownMenuItem onSelect={() => setStyle(simple ? "advanced" : "simple")}>{simple ? tr("Advanced to-dos: board, status, priority") : tr("Simple checklist")}</DropdownMenuItem>
-            <DropdownMenuItem onSelect={() => { setGroupsOpen(false); setTagsOpen(true); }}>{tr("Manage tags")}</DropdownMenuItem>
+            {!simple && <DropdownMenuItem onSelect={() => { setGroupsOpen(false); setTagsOpen(true); }}>{tr("Manage tags")}</DropdownMenuItem>}
             <DropdownMenuItem onSelect={() => { setTagsOpen(false); setGroupsOpen(true); }}>{tr("Groups…")}</DropdownMenuItem>
             {/* Import to-dos lives in Settings › To-dos (web/TodoSettings.tsx); the menu opens it there. */}
             <DropdownMenuItem onSelect={() => void (location.hash = "#/settings/todo-import")}>{tr("Import to-dos…")}</DropdownMenuItem>
@@ -1506,14 +1503,13 @@ function NewGroup({ groups, onDone, onError, multi }: { groups: IssueGroup[]; on
       onChange={(e) => setName(e.target.value)}
       onBlur={save}
       onKeyDown={(e) => {
-        if (e.nativeEvent.isComposing) return;
         if (e.key === "Enter") {
           // Handled here: the app must not also take this Enter (it would open a reply box behind this page).
           e.preventDefault();
           save();
         }
         if (e.key === "Escape") {
-          e.stopPropagation();
+          escUsed(e);
           setOn(false);
           setName("");
         }
@@ -1543,7 +1539,6 @@ function QuickAdd({ inputRef, onAdd, onClose, groupName, simple }: { inputRef: R
         aria-label={tr("New to-do")}
         aria-keyshortcuts={ariaKeys("C")}
         onKeyDown={(e) => {
-          if (e.nativeEvent.isComposing) return;
           if (e.key === "Enter") {
             e.preventDefault();
             go(simple || e.shiftKey ? "me" : "backlog");
@@ -1629,8 +1624,7 @@ function InlineAdd({
               submit();
             }
             if (e.key === "Escape") {
-              e.preventDefault();
-              e.stopPropagation();
+              escUsed(e);
               onClose();
             }
           }}
@@ -1747,7 +1741,7 @@ function Detail({
           {!simple && <Prop label={tr("Status")}>
             <span className="is-pick">
             <StatusIcon s={i.status} />
-            <Select value={i.status} onChange={(v) => void onEdit({ status: v as IssueStatus })} ariaLabel={tr("Status")} options={STATUS_ORDER.map((s) => ({ value: s, label: tr(STATUS_NAMES[s]), icon: <StatusIcon s={s} /> }))} />
+            <Select value={i.status} onChange={(v) => void onEdit({ status: v as IssueStatus })} ariaLabel={tr("Status")} options={ISSUE_STATUSES.map((s) => ({ value: s, label: tr(STATUS_NAMES[s]), icon: <StatusIcon s={s} /> }))} />
             </span>
           </Prop>}
           {(team || (i.assignee && i.assignee !== data.me)) && <Prop label={tr("Who")}>
@@ -1796,10 +1790,9 @@ function Detail({
                   }
                 }}
                 onKeyDown={(e) => {
-                  if (e.nativeEvent.isComposing) return;
                   if (e.key === "Enter") (e.preventDefault(), (e.target as HTMLInputElement).blur());
                   if (e.key === "Escape") {
-                    e.stopPropagation();
+                    escUsed(e);
                     setNewGroup(false);
                   }
                 }}

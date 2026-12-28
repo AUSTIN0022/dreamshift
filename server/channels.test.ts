@@ -15,6 +15,8 @@ process.env.TASKDESK_MOBILE = '0';
 
 const store = await import('./store.ts');
 const ch = await import('./channels.ts');
+const { withRest } = await import('./email.ts');
+const { until } = await import('./testuntil.ts');
 
 // A messenger with buttons that records what it sends.
 const sent: { parts: string[]; choices?: { label: string }[]; card?: string }[] = [];
@@ -27,6 +29,7 @@ ch.registerChannel({
   linked: () => true,
   format: (md) => md,
   maxLen: 4000,
+  maxFile: 25_000_000,
   buttons: true,
   async send(_p, msg) {
     if (refuse) throw new Error(refuse);
@@ -201,6 +204,35 @@ test('a question the agent text just asked goes out once: the card adds only its
   store.patchEvent(task.id, ask.id, { answered: 'Evening check' });
 });
 
+test('a scheduled run whose text stayed in the chat still sends its card with the question', async () => {
+  sent.length = 0;
+  store.updateTask(task.id, { freshRun: { jobId: 'j1', sessionId: null, lastUuid: null, startedAt: Date.now() } });
+  store.addEvent(task.id, { kind: 'assistant', text: 'Your 3 pm meeting moved. Should I reply to Bob that 5 pm works?' } as never);
+  const ask = store.addEvent(task.id, { kind: 'ask', question: 'Reply to Bob that 5 pm works?', options: [{ label: 'Yes, reply' }, { label: 'No, leave it' }] } as never);
+  try {
+    await until('the card', () => sent.length);
+    assert.match(sent[0].parts.join(''), /^❓ \*\*Reply to Bob that 5 pm works\?/);
+  } finally {
+    store.patchEvent(task.id, ask.id, { answered: 'Yes, reply' });
+    store.updateTask(task.id, { freshRun: null });
+  }
+});
+
+test('a scheduled run stays silent until the person writes to it: then its text is their answer', async () => {
+  sent.length = 0;
+  store.updateTask(task.id, { freshRun: { jobId: 'j1', sessionId: null, lastUuid: null, startedAt: Date.now() } });
+  try {
+    store.addEvent(task.id, { kind: 'user', text: 'Wait', by: 'person', queued: true } as never);
+    store.addEvent(task.id, { kind: 'assistant', text: 'Nothing new in the calendar.' } as never);
+    store.addEvent(task.id, { kind: 'user', text: 'Yes, reply', by: 'person' } as never);
+    store.addEvent(task.id, { kind: 'assistant', text: 'Done: I told Bob 5 pm works.' } as never);
+    await until('the answer', () => sent.length > 2);
+    assert.deepEqual(sent.map((m) => m.parts.join('')), ['💻 In Dreamshift: Wait', '💻 In Dreamshift: Yes, reply', 'Done: I told Bob 5 pm works.']);
+  } finally {
+    store.updateTask(task.id, { freshRun: null });
+  }
+});
+
 test('repeatsAsk: the question or every choice in the text; the repeat hint in the person’s language', () => {
   const ev = { id: 'q', at: 1, kind: 'ask', question: 'Which routines should I set up?', options: [{ label: 'Morning briefing' }, { label: 'Mail follow-ups' }] } as Parameters<typeof ch.repeatsAsk>[0];
   assert.equal(ch.repeatsAsk(ev, '**Which routines should I set up?** Pick several.'), true);
@@ -221,6 +253,8 @@ test('Dreamshift’s own replies in the chat follow the person’s language: a c
   saveSettings({ language: 'de' }, null);
   try {
     await ch.inbound(null, 'email', { text: '/help' });
+    // As a Chinese or Japanese keyboard types it: the same command (web/textin.ts).
+    await ch.inbound(null, 'email', { text: '／ｈｅｌｐ' });
     await ch.inbound(null, 'email', { text: '1', pick: true, card: closed.id });
     await ch.notifyChat(null, chatText([{ kind: 'connector', id: 'connector:files', name: 'files', reason: 'Not signed in' }]));
   } finally {
@@ -229,6 +263,7 @@ test('Dreamshift’s own replies in the chat follow the person’s language: a c
   assert.deepEqual(
     sent.map((m) => m.parts.join('\n')),
     [
+      'Schreib oder sprich mit mir wie in jedem Chat. Mit Zahlen beantwortest du meine Fragen und wählst nächste Schritte.\n/new: einen neuen Chat starten\n/stop: stoppen, was ich gerade tue',
       'Schreib oder sprich mit mir wie in jedem Chat. Mit Zahlen beantwortest du meine Fragen und wählst nächste Schritte.\n/new: einen neuen Chat starten\n/stop: stoppen, was ich gerade tue',
       'Diese Frage ist schon geschlossen.',
       '🔑 files: Nicht angemeldet. Melde dich unter Einstellungen › Konnektoren erneut an.',
@@ -252,6 +287,14 @@ test('a command sent as a reply to a message still works', async () => {
   await settle();
   assert.equal(sent.length, 1);
   assert.match(sent[0].parts.join('\n'), /\/new/);
+});
+
+test('a mail that answers "2" with "Sent from my iPhone" below picks the second choice', async () => {
+  store.addEvent(task.id, { kind: 'ask', question: 'Book the big room for Friday?', options: [{ label: 'Yes' }, { label: 'No' }], links: [], commands: [] } as never);
+  await ch.inbound(null, 'email', { text: withRest('2', 'Sent from my iPhone'), own: '2' });
+  const user = () => store.getEvents(task.id).findLast((e): e is Extract<typeof e, { kind: 'user' }> => e.kind === 'user' && /^(No|\[#\d+\] 2)/.test(e.text));
+  await until('the answer to the card', user);
+  assert.equal(user()!.text, 'No');
 });
 
 test('POST /api/chat/send: a message the messenger refused is an error, not { ok: true }', async () => {
@@ -304,6 +347,10 @@ test('asideUrls: the address ends before the punctuation that ends a sentence', 
   assert.equal(set('just https:// alone'), 'just https:// alone');
   // Chinese and Japanese text has no space after its punctuation: the address ends there, and the bold after it is bold.
   assert.equal(set('请看 https://example.org/报告?日期=今天，明天确认。'), '请看 [https://example.org/报告?日期=今天]，明天确认。');
+  // The other scripts of web/urlfind.ts too: Arabic's comma, Hindi's danda, a Japanese quote.
+  assert.equal(set('انظر https://example.org/a، ثم'), 'انظر [https://example.org/a]، ثم');
+  assert.equal(set('देखें https://example.org/a। फिर'), 'देखें [https://example.org/a]। फिर');
+  assert.equal(set('「https://example.org/a」'), '「[https://example.org/a]」');
   assert.equal(set('こちら（https://example.org/a）、よろしく'), 'こちら（[https://example.org/a]）、よろしく');
   assert.equal(ch.toChatText('请看 https://example.org/report，**明天**确认。'), '请看 https://example.org/report，*明天*确认。');
 });
@@ -336,4 +383,15 @@ test('toChatText: an autolink keeps its address, a type in angle brackets stays,
   assert.equal(ch.toChatText('It returns Promise<void> and a Map<string, number> now'), 'It returns Promise<void> and a Map<string, number> now');
   assert.equal(ch.toChatText('<details><summary>Log</summary>a<br/>b</details> <a href="https://example.com">x</a>'), 'Loga\nb x');
   assert.equal(ch.toChatText('After <b>this</b> and <EM>that</EM>'), 'After this and that');
+});
+
+// Last in the file: what the delivered caption starts in the chat reaches no other test's count.
+test('a voice note that does not convert is a lost file: its caption and quote still arrive, the line names no size; a file over maxFile names it', async () => {
+  sent.length = 0;
+  await ch.inbound(null, 'email', { text: 'See the clip', quoted: 'Send me the notes', audio: Buffer.from('not audio') });
+  await until('the caption in the chat', () => store.getEvents(task.id).some((e) => e.kind === 'user' && e.text.includes('See the clip')));
+  await until('the lost-file line', () => sent.some((m) => m.parts.join('\n') === '⚠️ Dreamshift could not load a file from your message.'));
+  await ch.inbound(null, 'email', { text: 'The scan', lostFile: 'big' });
+  await until('the line with the limit', () => sent.some((m) => m.parts.join('\n') === '⚠️ Dreamshift could not load a file from your message (files up to 25 MB).'));
+  await settle();
 });
