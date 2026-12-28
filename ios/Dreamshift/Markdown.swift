@@ -186,18 +186,40 @@ struct Markdown: View {
         return out as String
     }
 
-    /// Where a bare address ends, as on the web (web/mdurl.ts, web/urlfind.ts urlChar): at punctuation outside ASCII
-    /// ("，。「」", "।"), with the ASCII `.,:;!?` right before it. Apple's parser runs a bare link to the next space.
-    private static let addressStop = try! NSRegularExpression(pattern: #"[.,:;!?*_~]*[\p{P}&&[^\x00-\x7F]]"#)
+    /// Where a bare link in a message ends, as on the web (web/urlfind.ts: urlChar, then urlEnd(…, true); the cases of
+    /// web/urlfind.cases.json): at a space or any punctuation outside ASCII ("，。「」", "।"), then without its last
+    /// `.,;:!?'"*`_~`, a `)` or `]` without its opening one, and an apostrophe right after the host with all after it.
+    static func bareLinkEnd(_ s: String) -> String {
+        let punct: Set<Unicode.GeneralCategory> = [.connectorPunctuation, .dashPunctuation, .openPunctuation, .closePunctuation, .initialPunctuation, .finalPunctuation, .otherPunctuation]
+        var v = String.UnicodeScalarView()
+        v.append(contentsOf: s.unicodeScalars.prefix { !$0.properties.isWhitespace && ($0.isASCII || !punct.contains($0.properties.generalCategory)) })
+        var url = String(v)
+        let ns = url as NSString
+        if let m = hostApostrophe.firstMatch(in: url, range: NSRange(location: 0, length: ns.length)) { url = ns.substring(with: m.range(at: 1)) }
+        while let last = url.last {
+            if ".,;:!?'\"*`_~".contains(last) {
+                url.removeLast()
+            } else if last == ")" || last == "]" {
+                let open: Character = last == ")" ? "(" : "["
+                guard url.filter({ $0 == open }).count < url.filter({ $0 == last }).count else { break }
+                url.removeLast()
+            } else {
+                break
+            }
+        }
+        return url
+    }
 
-    /// A bare link ("https://…", "www.…") cut at `addressStop`: the address keeps the link, the text after it is text.
+    private static let hostApostrophe = try! NSRegularExpression(pattern: #"^([a-z][\w+.-]*://[^/?#']*)'.*$"#, options: [.caseInsensitive, .dotMatchesLineSeparators])
+
+    /// A bare link ("https://…", "www.…") cut at `bareLinkEnd`: the address keeps the link, the text after it is text.
+    /// Apple's parser runs a bare link to the next space.
     private static func endBareLinks(_ a: inout AttributedString) {
         for run in a.runs where run.link != nil {
             let text = String(a[run.range].characters)
             guard text.hasPrefix("http://") || text.hasPrefix("https://") || text.hasPrefix("www.") else { continue }
-            let ns = text as NSString
-            guard let m = addressStop.firstMatch(in: text, range: NSRange(location: 0, length: ns.length)), m.range.location > 0 else { continue }
-            let address = ns.substring(to: m.range.location)
+            let address = bareLinkEnd(text)
+            guard !address.isEmpty, address.count < text.count else { continue }
             let full = address.hasPrefix("www.") ? "http://" + address : address
             let cut = a.characters.index(run.range.lowerBound, offsetBy: address.count)
             a[cut..<run.range.upperBound].link = nil
