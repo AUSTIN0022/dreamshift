@@ -18,6 +18,9 @@ struct NewTaskView: View {
     /// "auto": Dreamshift picks the folder from the task, or makes a new one. The default for every new task.
     @State private var cwd = "auto"
     @State private var place = ""
+    /// The person's own pick ("Runs on", or the draft's): Back keeps only this, never the place worked out from the last
+    /// chat or the default (DraftPlace; web NewSession saves its `place` state the same way).
+    @State private var pickedPlace: String? = nil
     /// Incognito: the agent runs in an empty box and knows nothing of the person. No folder, no place.
     @State private var incognito = false
     /// Repeat on a schedule (web/repeat.ts).
@@ -220,7 +223,7 @@ struct NewTaskView: View {
                     }
                 }
                 // Developer off (Optional features): no folder, model or place here, like the web's New task; the task
-                // starts on the Automatic folder, the default model and the default place (`create`).
+                // starts on the Automatic folder, the default model and the place New chat opened on (`create`).
                 if !incognito && store.developer {
                 Section {
                     NavigationLink {
@@ -249,7 +252,7 @@ struct NewTaskView: View {
                 if !incognito && store.developer { Section { modelField } }
                 if store.places.count > 1 && !incognito && store.developer {
                     Section {
-                        Picker(tr("Runs on"), selection: $place) {
+                        Picker(tr("Runs on"), selection: Binding(get: { place }, set: { place = $0; pickedPlace = $0 })) {
                             ForEach(store.places) { p in PlaceRowLabel(place: p).tag(p.id) }
                         }
                         .pickerStyle(.navigationLink)
@@ -321,8 +324,10 @@ struct NewTaskView: View {
             .onDisappear {
                 DictationJobs.shared.hide(DictationJobs.newTask)
                 VoiceRecorder.shared.hide(DictationJobs.newTask)
-                // With the box's uploaded files (as Undo of a new chat gave them back): they wait with the words.
-                if let w = took?.back(words: prompt, files: files, newId: String(format: "%08x", UInt32.random(in: .min ... .max))) {
+                // With the box's uploaded files (as Undo of a new chat gave them back), the folder and the person's own
+                // pick of the place: they wait with the words.
+                if let w = took?.back(words: prompt, files: files, folder: incognito ? nil : cwd, place: incognito ? nil : pickedPlace,
+                                      newId: String(format: "%08x", UInt32.random(in: .min ... .max))) {
                     store.waitingDrafts.insert(w, at: 0)
                 }
                 took = nil
@@ -338,6 +343,8 @@ struct NewTaskView: View {
                         kept = (w.id, w.text)
                         draftProject = w.projectId
                         if pickedProjectId == nil { pickedProjectId = w.projectId }
+                        if let f = w.folder { cwd = f }
+                        if let pl = w.place { place = pl; pickedPlace = pl }
                         error = w.error
                         took = w
                     }
@@ -376,7 +383,9 @@ struct NewTaskView: View {
                     folders = try await api.folders()
                 } catch { self.error = error.localizedDescription }
                 await store.loadPlaces()
-                if place.isEmpty { place = store.places.first { $0.default }?.id ?? store.places.first?.id ?? "" }
+                // The draft's place, else the last chat's, else the default (DraftPlace, web/draftplace.cases.json).
+                place = DraftPlace.pick(pickedPlace, last: UserDefaults.standard.string(forKey: DraftPlace.lastKey),
+                                        places: store.places.map { ($0.id, $0.default) }) ?? ""
             }
         }
     }
@@ -496,9 +505,12 @@ struct NewTaskView: View {
         let id = kept.flatMap { $0.text == text ? $0.id : nil } ?? String(format: "%08x", UInt32.random(in: .min ... .max))
         // Developer off: what the hidden rows would say by default (the web's NewSession: `developer ? cwdPicked : AUTO_FOLDER`).
         let dev = store.developer
-        // The place stays the default one (`place` starts there; its row shows only with Developer).
+        // The place is the one New chat opened on (DraftPlace: the draft's, the last chat's or the default; its row shows
+        // only with Developer), as on the web.
         let cwd = dev ? self.cwd : "auto", place = self.place, incognito = self.incognito
         let t = pendingTask(id: id, text: text, voice: file != nil, cwd: cwd, place: place, incognito: incognito)
+        // The next New chat opens on this place (web: `last-place`); incognito leaves no trace.
+        if !incognito && !place.isEmpty { UserDefaults.standard.set(place, forKey: DraftPlace.lastKey) }
         let files = self.files
         let pick = incognito || !dev ? nil : model, picks = incognito || !dev ? [:] : traits
         let projectId = incognito ? nil : activeProject?.id
@@ -552,7 +564,8 @@ struct NewTaskView: View {
                 }
                 store.drop(id)
                 let why = tr("The chat did not start: {message}", ["message": error.localizedDescription])
-                store.waitingDrafts.append(WaitingDraft(text: text, id: id, projectId: incognito ? nil : projectId, error: why))
+                store.waitingDrafts.append(WaitingDraft(text: text, id: id, projectId: incognito ? nil : projectId, error: why,
+                                                        folder: incognito ? nil : cwd, place: incognito || place.isEmpty ? nil : place))
                 store.failure = why
             }
         }

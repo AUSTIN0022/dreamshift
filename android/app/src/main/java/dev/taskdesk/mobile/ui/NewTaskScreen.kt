@@ -65,6 +65,7 @@ import dev.taskdesk.mobile.ModelOptions
 import dev.taskdesk.mobile.ModelRows
 import dev.taskdesk.mobile.Project
 import dev.taskdesk.mobile.RepeatSchedule
+import dev.taskdesk.mobile.NewTaskRules
 import dev.taskdesk.mobile.Store
 import dev.taskdesk.mobile.api.Folder
 import dev.taskdesk.mobile.api.Model
@@ -92,12 +93,15 @@ fun NewTaskScreen(
     offline: Boolean,
     voiceOn: Boolean,
     shared: Store.Shared?,
+    /** The place of the last chat started here (Store.lastPlace, web `last-place`): New chat opens on it. */
+    lastPlace: String? = null,
     incognitoOn: Boolean = false,
     /** Developer (Settings › Optional features, PersonalPrefs.developer): off, no Folder, Runs on or Model here; the task
-     *  starts with the Automatic folder, the default place and the default model (web NewSession `developer`). */
+     *  starts with the Automatic folder, the default model and the place New chat opened on (NewTaskRules.place; web
+     *  NewSession `developer`). */
     developer: Boolean = true,
     /** Back without Start, with the text and files the box holds then (a waiting draft it took waits again with them). */
-    onBack: (text: String, files: List<android.net.Uri>) -> Unit,
+    onBack: (text: String, files: List<android.net.Uri>, folder: String?, place: String?) -> Unit,
     onDictate: (ByteArray, (String) -> Unit) -> Unit,
     onStart: (NewTask) -> Unit,
     /** A voice task that went out after a retry here: open it. */
@@ -155,8 +159,11 @@ fun NewTaskScreen(
         onDictate(wav) { t -> done(); if (t.isNotBlank()) prompt = if (prompt.isBlank()) t else prompt.trimEnd() + " " + t }
     }
     // "auto": Dreamshift picks the folder from the task, or makes a new one. The default for every new task.
-    var cwd by rememberSaveable { mutableStateOf(NewTask.AUTO) }
-    var place by rememberSaveable { mutableStateOf<String?>(null) }
+    var cwd by rememberSaveable { mutableStateOf(shared?.folder ?: NewTask.AUTO) }
+    var place by rememberSaveable { mutableStateOf(shared?.place) }
+    // The person's own pick (Runs on, or the draft's): Back keeps only this, never the place worked out from the last
+    // chat or the default (NewTaskRules.place; web NewSession saves its `place` state the same way).
+    var picked by rememberSaveable { mutableStateOf(shared?.place) }
     // Developer off: what is sent, whatever was picked before the switch went off.
     val sendCwd = if (developer) cwd else NewTask.AUTO
     val sendModel = if (developer) model else ""
@@ -164,8 +171,10 @@ fun NewTaskScreen(
     // Incognito: the agent runs in an empty box and knows nothing of the person. No folder, no place.
     var incognito by rememberSaveable { mutableStateOf(false) }
     val isIncognito = incognito && incognitoOn
-    LaunchedEffect(places) { if (place == null) place = (places.firstOrNull { it.default } ?: places.firstOrNull())?.id }
-    val leave = { onBack(prompt, files) }
+    // The draft's place, else the last chat's, else the default (NewTaskRules.place, web/draftplace.cases.json).
+    LaunchedEffect(places) { place = NewTaskRules.place(picked, lastPlace, places.map { it.id to it.default }) }
+    // Back keeps the folder and computer picked here with the draft (iPhone WaitingDraft.back); incognito keeps none.
+    val leave = { onBack(prompt, files, cwd.takeIf { !isIncognito }, picked.takeIf { !isIncognito }) }
     androidx.activity.compose.BackHandler { leave() }
     var hire by rememberSaveable { mutableStateOf(false) }
     if (hire && hireApi != null) HireBot(hireApi, bots, prompt, { hire = false }) { hire = false; onOpenTask(it) }
@@ -328,7 +337,7 @@ fun NewTaskScreen(
                     if (projectCwd != null) tr("Starts in the project's folder: {path}", "path" to projectCwd) else tr("Dreamshift picks the folder from the chat, or makes a new one."),
                     style = MaterialTheme.typography.bodySmall, color = p.inkFaint,
                 ) else Text(cwd, style = MaterialTheme.typography.bodySmall, color = p.inkFaint)
-                if (places.isNotEmpty()) Picker(tr("Runs on"), places.map { it.id to it.name }, place ?: "", icon = { id -> PlaceIcon(places.firstOrNull { it.id == id }) }) { place = it }
+                if (places.isNotEmpty()) Picker(tr("Runs on"), places.map { it.id to it.name }, place ?: "", icon = { id -> PlaceIcon(places.firstOrNull { it.id == id }) }) { place = it; picked = it }
                 else if (loading) Skeleton(height = 56.dp, radius = 4.dp)
                 ModelField(model, traits, models, providers) { picking = true }
             }
@@ -376,7 +385,7 @@ fun NewTaskScreen(
             current = cwd,
             noneLabel = tr("Automatic"),
             noneValue = NewTask.AUTO,
-            onPick = { picked -> cwd = picked ?: NewTask.AUTO; pickingFolder = false },
+            onPick = { folder -> cwd = folder ?: NewTask.AUTO; pickingFolder = false },
             onDismiss = { pickingFolder = false },
         )
     }
