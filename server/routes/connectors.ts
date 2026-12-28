@@ -16,7 +16,7 @@ import { cleanMcp, getSettings, saveSettings } from '../settings.ts';
 import { forgetPersonServers, personRules, renameInRules, savePersonRules, userServers } from '../mcp.ts';
 import { getPerson, isMultiplayer, type Person } from '../people.ts';
 import { publicHosts } from '../mode.ts';
-import { APP_RETURN, refreshLogins, renameSigninFailed, takeAppLogin } from '../logins.ts';
+import { APP_RETURN, noteSignin, refreshLogins, renameSigninFailed, takeAppLogin } from '../logins.ts';
 import { googleRoute } from '../googlesignin.ts';
 import { markWebReturn, signinReturnBase, signinReturnOrigin, signinReturnProblem, startLink } from '../signinreturn.ts';
 import { addConnector, deleteKey, gatewayStatus, keyNames, listConnectors, loginFinish, loginStart, removeConnector, renameConnector, searchConnectors, setKey } from '../kit.ts';
@@ -135,8 +135,9 @@ async function kitRoutes(p: Person, req: http.IncomingMessage, res: http.ServerR
     if (what === 'remove' && method === 'POST') {
       const body = await readBody(req);
       await removeConnector(p, String(body.name ?? ''));
-      // Its sealed sign-in goes with it (connseal.ts).
+      // Its sealed sign-in and a failed "Sign in again" go with it (connseal.ts, logins.ts): not one added later under the name.
       dropSeal(p.id, String(body.name ?? ''));
+      noteSignin(p.id, String(body.name ?? ''), null);
       forgetPersonServers(p.id);
       forgetCatalog(p.id);
       return json(res, 200, { ok: true, connectors: await listConnectors(p) });
