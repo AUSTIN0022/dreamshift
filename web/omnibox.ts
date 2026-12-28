@@ -153,7 +153,8 @@ export function looksLikeUrl(q: string): boolean {
 export function suggestions(q: string, hist: HistEntry[], tabs: { id: string; url: string; title: string }[], now: number, limit = 8): Suggestion[] {
   const s = q.trim();
   if (!s) return [];
-  const rows: Suggestion[] = [looksLikeUrl(s) ? { kind: 'url', url: s, title: '' } : { kind: 'search', url: s, title: '' }];
+  // The first row is what ↵ does: nothing for a foreign scheme (javascript:, file://), so no row for it.
+  const rows: Suggestion[] = foreignScheme(s) ? [] : [looksLikeUrl(s) ? { kind: 'url', url: s, title: '' } : { kind: 'search', url: s, title: '' }];
   const seen = new Set<string>();
   const tabHits = tabs.filter((t) => remembered(t.url) && score({ url: t.url, title: t.title, visits: 0, typed: 0, last: now }, s, now) > 0).slice(0, 3);
   for (const t of tabHits) {

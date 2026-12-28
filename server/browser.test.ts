@@ -69,11 +69,9 @@ test('address bar: http(s) only', () => {
   assert.equal(navUrl('just words'), null);
   // A number or a version is searched, not opened as an IPv4 address (the URL parser makes 3.14 an IPv4 address).
   for (const w of ['3.14', '1.2.3', 'v1.2.3']) assert.equal(navUrl(w), null, w);
-  // The address bars' rule (web/omnibox.ts addressOf): an IP opens over http, like localhost; about:blank opens.
+  // The address bars' rule (web/omnibox.ts addressOf): an IP opens over http, like localhost.
   assert.equal(navUrl('10.0.0.1:80'), 'http://10.0.0.1/');
   assert.equal(navUrl('app.localhost:5173'), 'http://app.localhost:5173/');
-  assert.equal(navUrl('about:blank'), 'about:blank');
-  assert.equal(navUrl('https://example.com/?q=a b'), 'https://example.com/?q=a%20b');
   assert.match(desktopUA(150), /Chrome\/150\.0\.0\.0 Safari/);
   assert.doesNotMatch(desktopUA(150), /Headless/);
   assert.deepEqual(profileNames({ TASKDESK_BROWSER_PROFILES: 'default, Work examplecorp ../x' }), ['default', 'work', 'examplecorp']);

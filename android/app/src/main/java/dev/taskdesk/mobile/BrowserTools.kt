@@ -15,18 +15,20 @@ fun previewAddress(input: String): String? {
     if (s.startsWith('/') || s.startsWith("~/")) return null
     val address = Omnibox.addressOrSearch(s) ?: return null
     if (!Omnibox.looksLikeUrl(s)) return address // a search page
-    // URI reads no host with letters outside ASCII (müller.de): it gets the host's xn-- form.
-    return runCatching { URI(address.replace(HOST) { it.groupValues[1] + IDN.toASCII(it.groupValues[2]) }) }.getOrNull()?.takeIf { it.host != null && it.userInfo == null }?.toString()
+    // URI reads no host with letters outside ASCII (müller.de): it gets the host's xn-- form; and no space (a pasted
+    // "https://example.com/?q=a b"): %20, as a browser and iOS's URL do.
+    return runCatching { URI(address.replace(HOST) { it.groupValues[1] + IDN.toASCII(it.groupValues[2]) }.replace(SPACE, "%20")) }.getOrNull()?.takeIf { it.host != null && it.userInfo == null }?.toString()
 }
 
 private val HOST = Regex("""^(https?://)([^/:?#@\[]+)""", RegexOption.IGNORE_CASE)
+private val SPACE = Regex("""(?U)\s""")
 
 /** What ↵ in an address bar opens: the rule of web/omnibox.ts (`addressOrSearch`, `looksLikeUrl`, `numberLike`,
  *  `foreignScheme`); web, iOS and Android all run the cases of web/omnibox.cases.json. null: nothing, or a foreign scheme. */
 object Omnibox {
     private val SCHEME = Regex("""^[a-z][a-z0-9+.-]*://""", RegexOption.IGNORE_CASE)
     private val WEB = Regex("""^https?://""", RegexOption.IGNORE_CASE)
-    private val FULL_WITH_PATH = Regex("""^https?://[^\s/?#]+[/?#]""", RegexOption.IGNORE_CASE)
+    private val FULL_WITH_PATH = Regex("""(?U)^https?://[^\s/?#]+[/?#]""", RegexOption.IGNORE_CASE)
     private val BARE_SCHEME = Regex("""^(javascript|vbscript|data|blob|file|about|view-source|mailto|tel|sms|intent):""", RegexOption.IGNORE_CASE)
     private val LOCAL = Regex("""^(localhost|\[::1])(:[0-9]+)?([/?#]|$)""", RegexOption.IGNORE_CASE)
     private val NAMED = Regex("""^[\p{L}\p{M}\p{N}_-]+(\.[\p{L}\p{M}\p{N}_-]+)+(:[0-9]+)?([/?#]|$)""")

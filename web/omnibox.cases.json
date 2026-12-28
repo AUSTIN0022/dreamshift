@@ -30,6 +30,10 @@
    "https://www.google.com/search?q=https%3A%2F%2Fexa%20mple.com"
   ],
   [
+   "https://exa\u00a0mple.com/",
+   "https://www.google.com/search?q=https%3A%2F%2Fexa%C2%A0mple.com%2F"
+  ],
+  [
    "müller.de/kontakt",
    "https://müller.de/kontakt"
   ],

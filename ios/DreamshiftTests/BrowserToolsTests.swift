@@ -15,6 +15,7 @@ final class BrowserToolsTests: XCTestCase {
         XCTAssertNil(PreviewAddress.parse("https://user:pass@example.com/"))
         XCTAssertEqual(PreviewAddress.parse("https://example.com/page"), "https://example.com/page")
         XCTAssertEqual(PreviewAddress.parse("example.com/docs?q=1"), "https://example.com/docs?q=1")
+        XCTAssertEqual(PreviewAddress.parse("https://example.com/?q=a b"), "https://example.com/?q=a%20b")
         XCTAssertEqual(PreviewAddress.parse("hello world"), "https://www.google.com/search?q=hello%20world")
         XCTAssertEqual(PreviewAddress.parse("c++"), "https://www.google.com/search?q=c%2B%2B")
         // Words with a colon are searched, not refused as a scheme.

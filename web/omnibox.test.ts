@@ -70,6 +70,8 @@ test('rows: what was typed first, then open tabs, then history without the tabs 
   assert.deepEqual(rows.map((r) => [r.kind, r.url]), [['search', 'github'], ['tab', 'https://github.com/a'], ['history', 'https://github.com/'], ['history', 'https://github.com/b']]);
   assert.equal(rows[1].tab, 't1');
   assert.equal(suggestions('github.com/b', h, [], NOW)[0].kind, 'url');
+  // ↵ opens nothing for a foreign scheme, so the list offers no first row for it either.
+  assert.equal(suggestions('javascript:alert(1)', h, [], NOW).some((r) => r.kind === 'url' || r.kind === 'search'), false);
   assert.deepEqual(suggestions('  ', h, tabs, NOW), []);
 });
 
