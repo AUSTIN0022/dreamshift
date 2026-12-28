@@ -201,7 +201,7 @@ export async function readSlack(a, c, { fetcher = fetch, now = Date.now() } = {}
   }
   if (info?.is_im && info.user) ids.add(info.user)
   const team = auth.team_id ?? 'team'
-  const names = await slackPeople(fetcher, token, team, [...ids].slice(0, 300), now)
+  const names = await slackPeople(fetcher, token, team, [...ids], now)
   const emoji = await customEmoji(fetcher, token, team, emo, now)
   const messages = msgs.map(m => viewMessage(m, me, auth.url, channelId))
   // Images of files: the newest first, within the limits.

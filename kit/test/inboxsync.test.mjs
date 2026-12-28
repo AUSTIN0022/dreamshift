@@ -1638,10 +1638,18 @@ test('threadReplies: a long thread gives its first message and the newest replie
   assert.deepEqual([got.length, got[0].text, got[1].text, got.at(-1).text], [50, 'root', 'reply 402', 'reply 450'])
 })
 
-test('slackPeople: a lookup Slack refuses (rate limit) is not stored, the next read asks again', async () => {
+test('slackPeople: a refused lookup is not stored and ends the asking; a day later a name is asked again and kept meanwhile', async () => {
   let limited = true
-  const fetcher = async () => new Response(JSON.stringify(limited ? { ok: false, error: 'ratelimited' } : { ok: true, user: { name: 'ana', profile: { display_name: 'ana', real_name: 'Ana Diaz' } } }))
-  assert.deepEqual(await s.slackPeople(fetcher, 'xoxp-1', 'TLIMIT', ['U9']), {})
+  let asked = 0
+  const fetcher = async () => (asked++, new Response(JSON.stringify(limited ? { ok: false, error: 'ratelimited' } : { ok: true, user: { name: 'ana', profile: { display_name: 'ana', real_name: 'Ana Diaz' } } })))
+  assert.deepEqual(await s.slackPeople(fetcher, 'xoxp-1', 'TLIMIT', ['U9', 'U8'], 1000), {})
+  assert.equal(asked, 1)
   limited = false
-  assert.deepEqual(await s.slackPeople(fetcher, 'xoxp-1', 'TLIMIT', ['U9']), { U9: { name: 'ana', full: 'Ana Diaz' } })
+  assert.deepEqual(await s.slackPeople(fetcher, 'xoxp-1', 'TLIMIT', ['U9'], 1000), { U9: { name: 'ana', full: 'Ana Diaz' } })
+  limited = true
+  asked = 0
+  assert.deepEqual(await s.slackPeople(fetcher, 'xoxp-1', 'TLIMIT', ['U9'], 2000), { U9: { name: 'ana', full: 'Ana Diaz' } })
+  assert.equal(asked, 0)
+  assert.deepEqual(await s.slackPeople(fetcher, 'xoxp-1', 'TLIMIT', ['U9'], 1000 + 86_400_000), { U9: { name: 'ana', full: 'Ana Diaz' } })
+  assert.equal(asked, 1)
 })

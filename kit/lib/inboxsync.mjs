@@ -854,20 +854,28 @@ export function slackConversations(hits) {
  *  the Slack view and the Slack messenger's Settings. */
 export const slackName = u => u?.profile?.display_name || u?.profile?.real_name || u?.real_name || u?.name || ''
 
+/** Asked of Slack per read at most: the rest keep their cached name until a later read. */
+const PEOPLE_ASK = 300
+
 /** The workspace's people by id: name (Slack's display name first, as Slack shows it), full name, avatar (a public
- *  address), bot. One cache file per workspace for the Inbox sync and the Slack view, each entry asked again after a
- *  day; a lookup Slack refuses (a rate limit) is not stored, so it is asked again on the next read. */
+ *  address), bot. One cache file per workspace for the Inbox sync and the Slack view; an entry is asked again after a
+ *  day and keeps its old name meanwhile. A lookup that fails is not stored; one Slack refuses for the whole key (a
+ *  rate limit, a missing scope) ends the asking for this read. */
 export async function slackPeople(fetcher, token, team, ids, now = Date.now()) {
-  const file = path.join(CACHE, `slack-people-${String(team).replace(/[^\w-]/g, '')}.json`)
+  const t = String(team).replace(/[^\w-]/g, '')
+  const file = path.join(CACHE, `slack-people-${t}.json`)
+  fs.rmSync(path.join(CACHE, `slack-users2-${t}.json`), { force: true }) // the sync's old name cache
   const cache = readJson(file, {})
+  const ask = [...ids.filter(id => !cache[id]), ...ids.filter(id => cache[id] && now - (cache[id].at ?? 0) >= DAY)].slice(0, PEOPLE_ASK)
   let changed = false
-  for (const id of ids) {
-    if (cache[id] && now - (cache[id].at ?? 0) < DAY) continue
+  for (const id of ask) {
     try {
       const u = (await slackCall(fetcher, token, 'users.info', { user: id })).user
       cache[id] = { name: slackName(u) || id, full: u?.profile?.real_name || u?.real_name || undefined, avatar: u?.profile?.image_72 || u?.profile?.image_48 || undefined, ...(u?.is_bot || u?.is_app_user ? { bot: true } : {}), at: now }
       changed = true
-    } catch {}
+    } catch (e) {
+      if (!/user_not_found|user_not_visible/.test(e.message)) break
+    }
   }
   if (changed) {
     fs.mkdirSync(CACHE, { recursive: true, mode: 0o700 })
