@@ -36,6 +36,7 @@ import { runningThought, thinkingEvent } from './thinking.ts';
 import { codexOneShotText } from './codexjudge.ts';
 import { AppServerMapper, AppServerUnavailable, appServerThread, codexTransport, serverRequestAnswer, type CodexTurnEvent } from './codexturn.ts';
 import { stepSubOf } from '../web/stepsub.ts';
+import { stripAnsi } from '../web/ansi.ts';
 import { codexChangeStats, diffStats, toolStats } from './editstats.ts';
 export { toolStats };
 import { claudeMemoryEnv, claudeMemorySettings, memoryBrief, startMemoryImport, whoOf, type MemoryWho } from './memory.ts';
@@ -3716,9 +3717,7 @@ export function codexExitText(exit: string): string {
 function codexExitDetails(exit: string) {
   const m = /^Codex Exec exited with code (\d+):/.exec(exit);
   if (!m) return null;
-  const stderr = exit
-    .slice(m[0].length)
-    .replace(/\x1b\[[0-9;]*m/g, '')
+  const stderr = stripAnsi(exit.slice(m[0].length))
     .split('\n')
     .map((l) => l.trim())
     .filter((l) => l && !CODEX_NOISE.test(l))
