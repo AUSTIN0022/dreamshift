@@ -9,6 +9,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { execFile, execFileSync, spawn } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
+import { Readable } from 'node:stream';
 import type { SpawnOptions, SpawnedProcess } from '@anthropic-ai/claude-agent-sdk';
 import { DATA_DIR } from './store.ts';
 import { setAside } from './setaside.ts';
@@ -155,8 +156,9 @@ export const sq = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`;
 
 const SSH_OPTS = ['-T', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=10', '-o', 'ServerAliveInterval=15', '-o', 'ServerAliveCountMax=4'];
 
-/** Runs a shell command on the place. `input` goes to its stdin (secrets: never in the command line). */
-export function sshRun(p: Place, script: string, timeoutMs = 20_000, input?: string | Buffer): Promise<{ code: number; out: string; err: string }> {
+/** Runs a shell command on the place. `input` goes to its stdin (secrets: never in the command line); a stream is
+ *  piped, so a large file (an upload, a server-browser download) is never held in memory whole. */
+export function sshRun(p: Place, script: string, timeoutMs = 20_000, input?: string | Buffer | Readable): Promise<{ code: number; out: string; err: string }> {
   return new Promise((resolve) => {
     const child = spawn('ssh', [...SSH_OPTS, p.ssh!, script], { stdio: ['pipe', 'pipe', 'pipe'] });
     let out = '';
@@ -173,7 +175,8 @@ export function sshRun(p: Place, script: string, timeoutMs = 20_000, input?: str
       resolve({ code: code ?? 255, out, err });
     });
     child.stdin.on('error', () => {});
-    child.stdin.end(input ?? '');
+    if (input instanceof Readable) input.on('error', () => child.kill('SIGKILL')).pipe(child.stdin);
+    else child.stdin.end(input ?? '');
   });
 }
 
@@ -570,7 +573,7 @@ export async function sendUploadsTo(
 /** sendUploadsTo an SSH place. */
 export function sendUploads(p: Place, taskId: string, message: string, writers: readonly (string | null | undefined)[]): Promise<string> {
   return sendUploadsTo(p.id, taskId, message, writers, async () => { const h = await remoteHome(p); return h && uploadsUnder(h); }, async (script, from) => {
-    const r = await sshRun(p, script, 120_000, await fs.promises.readFile(from));
+    const r = await sshRun(p, script, 120_000, fs.createReadStream(from));
     if (r.code !== 0) throw new Error(r.err.trim().slice(0, 200) || `exit ${r.code}`);
   });
 }
