@@ -18,6 +18,7 @@ import { getSettings } from './settings.ts';
 import { computerWord } from './macchannel.ts';
 import { standingBot } from './bots.ts';
 import { clipDots } from '../shared/text/clip.ts';
+import { writeFileAtomic } from '../kit/lib/writeatomic.cjs';
 
 /** One line of text (markdown marks and line breaks out; underscores stay, they belong to names and links), at most `max` characters. */
 export function oneLine(text: string | undefined, max = 160): string {
@@ -160,9 +161,7 @@ function load(): State {
 }
 
 function save() {
-  const tmp = `${STATE_FILE()}.tmp`;
-  fs.writeFileSync(tmp, JSON.stringify(load(), null, 1));
-  fs.renameSync(tmp, STATE_FILE());
+  writeFileAtomic(STATE_FILE(), JSON.stringify(load(), null, 1));
 }
 
 export const pairKey = (a: string, b: string) => [a, b].sort().join(':');
