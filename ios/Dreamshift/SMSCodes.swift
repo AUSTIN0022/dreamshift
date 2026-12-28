@@ -18,23 +18,29 @@ import UserNotifications
 /// The likeliest code in an SMS, without words of any language (android vault/Sms.kt SmsCode; both run
 /// web/sms.cases.json). A code is 4–8 digits (also "123 456" / "123-456") that is no date, time, decimal, phone number,
 /// percentage, number after # or a masked card or account end (XX4321, **** 4321), and not next to a currency sign. A
-/// number next to three capital letters (1500 HNL, INR 1500) may be an amount, so another number goes first; of the
-/// rest, 6 digits (the usual length of a code) before others, then the first.
+/// number next to a currency code (1500 HNL, INR 1500) or right before a colon ("Order 123456:") comes last, one right
+/// after a colon ("OTP: 482913") first; else the first number.
 enum SMSCode {
     private static let number = try? NSRegularExpression(pattern: #"(?<![\d+#№])(?<!\d[ -])(?<!\d[.,:/])(?<!\p{Sc})(?<!\p{Sc} )(?<![xX*•]{2})(?<![xX*•]{2} )(\d{3,4}[ -]\d{3,4}|\d{4,8})(?!\d)(?![ -]\d)(?![.,:/]\d)(?! ?[%\p{Sc}])"#)
-    private static let capsBefore = try? NSRegularExpression(pattern: #"(?<!\p{L})\p{Lu}{3} ?$"#)
-    private static let capsAfter = try? NSRegularExpression(pattern: #"^ ?\p{Lu}{3}(?!\p{L})"#)
+    private static let codeBefore = try? NSRegularExpression(pattern: #"(?<!\p{L})(\p{Lu}{3}) ?$"#)
+    private static let codeAfter = try? NSRegularExpression(pattern: #"^ ?(\p{Lu}{3})(?!\p{L})"#)
+    private static let currencies = Set(Locale.Currency.isoCurrencies.map(\.identifier))
 
     static func extract(_ text: String) -> String? {
         let ns = text.replacingOccurrences(of: "\u{00A0}", with: " ") as NSString
-        guard let number, let capsBefore, let capsAfter else { return nil }
-        func has(_ re: NSRegularExpression, _ s: String) -> Bool { re.firstMatch(in: s, range: NSRange(location: 0, length: (s as NSString).length)) != nil }
+        guard let number, let codeBefore, let codeAfter else { return nil }
+        func currency(_ re: NSRegularExpression, _ s: String) -> Bool {
+            let n = s as NSString
+            guard let m = re.firstMatch(in: s, range: NSRange(location: 0, length: n.length)) else { return false }
+            return currencies.contains(n.substring(with: m.range(at: 1)))
+        }
         var best: (code: String, score: Int)?
         for m in number.matches(in: ns as String, range: NSRange(location: 0, length: ns.length)) {
             let c = clean(ns.substring(with: m.range(at: 1)))
             guard (4 ... 8).contains(c.count) else { continue }
-            let amount = has(capsBefore, ns.substring(to: m.range.location)) || has(capsAfter, ns.substring(from: m.range.location + m.range.length))
-            let score = (amount ? 0 : 2) + (c.count == 6 ? 1 : 0)
+            let before = ns.substring(to: m.range.location), after = ns.substring(from: m.range.location + m.range.length)
+            let amount = currency(codeBefore, before) || currency(codeAfter, after)
+            let score = amount || after.hasPrefix(":") ? 0 : before.trimmingCharacters(in: .whitespaces).hasSuffix(":") ? 2 : 1
             if score > (best?.score ?? -1) { best = (c, score) }
         }
         return best?.code

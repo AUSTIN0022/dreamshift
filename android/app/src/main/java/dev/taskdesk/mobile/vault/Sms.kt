@@ -17,9 +17,9 @@ import kotlinx.coroutines.flow.MutableStateFlow
 /**
  * The likeliest code in an SMS, without words of any language (ios SMSCode.extract; both run web/sms.cases.json).
  * A code is 4–8 digits (also "123 456" / "123-456") that is no date, time, decimal, phone number, percentage, number
- * after # or a masked card or account end (XX4321, **** 4321), and not next to a currency sign. A number next to three
- * capital letters (1500 HNL, INR 1500) may be an amount, so another number goes first; of the rest, 6 digits (the
- * usual length of a code) before others, then the first.
+ * after # or a masked card or account end (XX4321, **** 4321), and not next to a currency sign. A number next to a
+ * currency code (1500 HNL, INR 1500) or right before a colon ("Order 123456:") comes last, one right after a colon
+ * ("OTP: 482913") first; else the first number.
  */
 object SmsCode {
     private const val NUM = """(\d{3,4}[ -]\d{3,4}|\d{4,8})"""
@@ -27,17 +27,24 @@ object SmsCode {
         """(?<![\d+#№])(?<!\d[ -])(?<!\d[.,:/])(?<!\p{Sc})(?<!\p{Sc} )(?<![xX*•]{2})(?<![xX*•]{2} )""" + NUM +
             """(?!\d)(?![ -]\d)(?![.,:/]\d)(?! ?[%\p{Sc}])""",
     )
-    private val capsBefore = Regex("""(?<!\p{L})\p{Lu}{3} ?$""")
-    private val capsAfter = Regex("""^ ?\p{Lu}{3}(?!\p{L})""")
+    private val codeBefore = Regex("""(?<!\p{L})(\p{Lu}{3}) ?$""")
+    private val codeAfter = Regex("""^ ?(\p{Lu}{3})(?!\p{L})""")
+    private val currencies by lazy { java.util.Currency.getAvailableCurrencies().map { it.currencyCode }.toSet() }
 
     fun extract(text: String): String? {
         val t = text.replace('\u00A0', ' ')
         return number.findAll(t)
             .map { m -> m to clean(m.groupValues[1]) }
             .filter { (_, c) -> c.length in 4..8 }
-            .maxByOrNull { (m, c) ->
-                val amount = capsBefore.containsMatchIn(t.substring(0, m.range.first)) || capsAfter.containsMatchIn(t.substring(m.range.last + 1))
-                (if (amount) 0 else 2) + (if (c.length == 6) 1 else 0)
+            .maxByOrNull { (m, _) ->
+                val before = t.substring(0, m.range.first)
+                val after = t.substring(m.range.last + 1)
+                val amount = listOfNotNull(codeBefore.find(before), codeAfter.find(after)).any { it.groupValues[1] in currencies }
+                when {
+                    amount || after.startsWith(":") -> 0
+                    before.trimEnd().endsWith(":") -> 2
+                    else -> 1
+                }
             }?.second
     }
 
