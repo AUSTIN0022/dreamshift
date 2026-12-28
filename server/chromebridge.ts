@@ -18,6 +18,7 @@ import type { Ctx } from './ctx.ts';
 import { viaUnixSocket } from './identity.ts';
 import { clip } from '../web/imagerefs.ts';
 import { DATA_DIR, broadcast } from './store.ts';
+import { serverKey } from './tokenstore.ts';
 import { macAgentFilter } from './macrules.ts';
 import { TabClaims } from './tabclaims.ts';
 import { CHROME_BETA_ID, CHROME_STORE_ID, LEGACY_STORE_ID, type StoreChannel } from './chromestore.ts';
@@ -98,20 +99,14 @@ export function verifyBridgeToken(person: string | null | undefined, given: stri
 }
 
 // A task's browser_mac connection names its task (`?task=`) with a signature only the service can make
-// (`&sig=`, HMAC with a key in the data folder that agents cannot read), so an agent cannot connect as another task
+// (`&sig=`, HMAC with the service's own key, serverKey, that agents cannot read), so an agent cannot connect as another task
 // and use the tabs shared with that one.
-const TASK_KEY_FILE = () => path.join(DATA_DIR, 'chrome-bridge-task.key');
+// Before serverKey (12.2026) the key was a file in the data folder: it moves over once, so the browser_mac connections
+// of running chats keep their signature. Not read any more after TASK_KEY_FILE_UNTIL (then remove this and the test).
+export const TASK_KEY_FILE_UNTIL = Date.parse('2027-06-30T00:00:00Z');
 let taskKey: Buffer | null = null;
 function taskSigKey(): Buffer {
-  if (taskKey) return taskKey;
-  try {
-    const k = fs.readFileSync(TASK_KEY_FILE());
-    if (k.length >= 32) return (taskKey = k);
-  } catch {}
-  fs.mkdirSync(DATA_DIR, { recursive: true });
-  const k = crypto.randomBytes(32);
-  fs.writeFileSync(TASK_KEY_FILE(), k, { mode: 0o600 });
-  return (taskKey = k);
+  return (taskKey ??= serverKey('chrome-bridge-task', Date.now() < TASK_KEY_FILE_UNTIL ? path.join(DATA_DIR, 'chrome-bridge-task.key') : undefined));
 }
 
 /** The signature that binds a browser_mac connection to `taskId` of `person`. */

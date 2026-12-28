@@ -11,7 +11,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { randomUUID } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { isLoginToken } from './pwmanagers.ts';
 import { resolveClaude } from './claudebin.ts';
@@ -61,6 +61,27 @@ function readSecret(file: string): string | null {
   } catch {
     return null;
   }
+}
+
+/** A key of this server's own (an HMAC key), made once and kept across restarts, updates and new tokens of what it
+ *  signs or compares: `<TASKDESK_SECRETS_DIR>/keys/<name>.key`, 32 random bytes. The one place such a key is made
+ *  (the Chrome bridge's task signatures, the hashes of "Keep in sync"). `before`: the file a key of this name was kept
+ *  in before (raw bytes); while no key exists yet, it moves over once, so what it signed stays valid. */
+export function serverKey(name: string, before?: string): Buffer {
+  if (!SAFE_ID.test(name)) throw new Error(`Bad key name "${name}".`);
+  const file = path.join(secretsDir(), 'keys', `${name}.key`);
+  const have = readSecret(file);
+  if (have) return Buffer.from(have, 'base64url');
+  let old: Buffer | null = null;
+  try {
+    old = before ? fs.readFileSync(before) : null;
+  } catch {
+    // none
+  }
+  const key = old && old.length >= 32 ? old : randomBytes(32);
+  writeSecret(file, key.toString('base64url'));
+  if (old) fs.rmSync(before!, { force: true });
+  return key;
 }
 
 function removeSecret(file: string): boolean {
