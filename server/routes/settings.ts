@@ -12,9 +12,10 @@ import type { Router } from './router.ts';
 import { json, readBody, route } from './router.ts';
 import { KEYMAP, type KeyAction, actionById, changeable, clashes, keysOf, normKeys, reassignKeys, withKeys } from '../../web/keymap.ts';
 import { clip } from '../../web/imagerefs.ts';
-import { AGENT_TODOS, agentTodosOf, NAME_RULE, favoritesOf, getSettings, type Settings, languageOf, memoryModeOf, saveSettings, setOwnName, useMacOf, MAC_TASKS } from '../settings.ts';
+import { AGENT_TODOS, agentTodosOf, NAME_RULE, favoritesOf, getSettings, type Settings, isLanguage, languageOf, memoryModeOf, saveSettings, setOwnName, useMacOf, MAC_TASKS } from '../settings.ts';
 import { broadcast } from '../store.ts';
 import { fallbackOf } from '../fallback.ts';
+import { LANGUAGES } from '../../shared/i18n/languages.ts';
 import { awakeSettingChanged } from '../awake.ts';
 import { ctxPerson, isAdmin, personHome } from '../authz.ts';
 import { byAgent } from '../ctx.ts';
@@ -134,6 +135,8 @@ const personalSetting = (key: string): PersonalSetting | undefined => (Object.ha
 /** Each person's own name and the rebrand reveal: the person, never an agent (on a shared server a name is how people
  *  see each other). Both routes answer with the same text. */
 const NAME_PERSON_ONLY = 'Only the person changes their name.';
+/** "language must be en, de, es or fr": the languages of shared/i18n/languages.json. */
+const LANGUAGE_ERROR = `language must be ${LANGUAGES.slice(0, -1).map((l) => l.code).join(', ')} or ${LANGUAGES[LANGUAGES.length - 1].code}`;
 const REVEAL_PERSON_ONLY = 'Only the person completes the rebrand reveal.';
 function personalView(person: string | null) {
   const s = getSettings();
@@ -248,7 +251,7 @@ export function register(router: Router) {
     // The UI language from the phone apps (mobile.ts allows it): each person's own, the same one the web uses.
     if (parts[1] === 'settings' && parts[2] === 'language' && parts.length === 3 && method === 'POST') {
       const body = await readBody(req);
-      if (body.language !== 'en' && body.language !== 'de' && body.language !== 'es' && body.language !== 'fr') return json(res, 400, { error: 'language must be en, de, es or fr' });
+      if (!isLanguage(body.language)) return json(res, 400, { error: LANGUAGE_ERROR });
       return json(res, 200, { language: saveSettings({ language: languageOf(body.language) }).language });
     }
     // Settings › Profile on the phone apps (mobile.ts allows it): the person's own name. Only the person, never an agent
@@ -431,7 +434,7 @@ export function register(router: Router) {
         if (typeof body.namesInAppLanguage === 'boolean' && Object.keys(body).length === 1) return json(res, 200, saveSettings({ namesInAppLanguage: body.namesInAppLanguage }));
         // UI language (web/i18n.ts) is each person's own too.
         if (typeof body.language === 'string' && Object.keys(body).length === 1) {
-          if (body.language !== 'en' && body.language !== 'de' && body.language !== 'es' && body.language !== 'fr') return json(res, 400, { error: 'language must be en, de, es or fr' });
+          if (!isLanguage(body.language)) return json(res, 400, { error: LANGUAGE_ERROR });
           return json(res, 200, saveSettings({ language: languageOf(body.language) }));
         }
         // How the sidebar lists tasks (one list, groups, own folders): each person's own.
