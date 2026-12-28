@@ -85,7 +85,7 @@ export const ES_SENDTIME: Record<string, string> = {
   'Tomorrow': 'Mañana',
   'Tonight': 'Esta noche',
   'Next week': 'Próxima semana',
-  'Next month': 'Mes siguiente',
+  'Next month##when': 'El próximo mes',
   'This weekend': 'Este fin de semana',
   'Day after tomorrow': 'Pasado mañana',
   'Next {day}': 'El próximo {day}',

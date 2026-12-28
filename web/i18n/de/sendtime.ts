@@ -83,7 +83,7 @@ export const DE_SENDTIME: Record<string, string> = {
   'Tomorrow': 'Morgen',
   'Tonight': 'Heute Abend',
   'Next week': 'Nächste Woche',
-  'Next month': 'Nächster Monat',
+  'Next month##when': 'Nächsten Monat',
   'This weekend': 'Dieses Wochenende',
   'Day after tomorrow': 'Übermorgen',
   'Next {day}': 'Nächsten {day}',

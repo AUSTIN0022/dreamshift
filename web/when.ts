@@ -24,7 +24,11 @@ export function parseWhen(text: string, nowMs = Date.now()): number | null {
 
 /** Translates a text for the web (web/i18n.ts useT); the default gives the English text, as the server needs it. */
 export type Tr = (key: string, vars?: Record<string, string | number>) => string;
-const plain: Tr = (k, v) => (v ? k.replace(/\{(\w+)\}/g, (m, x: string) => (x in v ? String(v[x]) : m)) : k);
+// A "##" names the key's context (web/i18n.ts englishOf); English shows the text before it.
+const plain: Tr = (key, v) => {
+  const k = key.replace(/(?<=\S)##.*$/, '');
+  return v ? k.replace(/\{(\w+)\}/g, (m, x: string) => (x in v ? String(v[x]) : m)) : k;
+};
 
 /** `locale`: the UI language's locale for weekday and month names (undefined: the system's, as the server needs). */
 export const whenText = (ms: number, nowMs = Date.now(), tr: Tr = plain, locale?: string) => {
@@ -51,14 +55,14 @@ const PART_NAMES: PartName[] = ['morning', 'afternoon', 'evening'];
 /** A phrase autocomplete offers: `en` is what the reader reads (and what English shows), `shown` the row's text. */
 type Phrase = { en: string; shown: string };
 
-/** The rows' texts in the app's language (#6128). Literal keys, so the i18n check sees each of them. */
+/** The rows' texts in the app's language. Literal keys, so the i18n check sees each of them. */
 function partOf(day: 'Tomorrow' | 'This' | number, part: PartName, tr: Tr, dayName: string): string {
   if (day === 'Tomorrow') return part === 'morning' ? tr('Tomorrow morning') : part === 'afternoon' ? tr('Tomorrow afternoon') : tr('Tomorrow evening');
   if (day === 'This') return part === 'morning' ? tr('This morning') : part === 'afternoon' ? tr('This afternoon') : tr('This evening');
   return part === 'morning' ? tr('{day} morning', { day: dayName }) : part === 'afternoon' ? tr('{day} afternoon', { day: dayName }) : tr('{day} evening', { day: dayName });
 }
-function relText(n: string, unit: string, article: boolean, tr: Tr): string {
-  const one = n === '1' || article;
+function relText(n: string, count: number, unit: string, article: boolean, tr: Tr): string {
+  const one = count === 1 || article;
   switch (unit) {
     case 'minute': return article ? tr('In a minute') : one ? tr('In {n} minute', { n }) : tr('In {n} minutes', { n });
     case 'hour': return article ? tr('In an hour') : one ? tr('In {n} hour', { n }) : tr('In {n} hours', { n });
@@ -81,7 +85,7 @@ function vocabulary(now: Date, tr: Tr = plain, locale?: string): Phrase[] {
     { en: 'Tonight', shown: tr('Tonight') },
     ...PART_NAMES.map((p) => ({ en: `This ${p}`, shown: partOf('This', p, tr, '') })),
     { en: 'Next week', shown: tr('Next week') },
-    { en: 'Next month', shown: tr('Next month') },
+    { en: 'Next month', shown: tr('Next month##when') },
     { en: 'This weekend', shown: tr('This weekend') },
     { en: 'Day after tomorrow', shown: tr('Day after tomorrow') },
   ];
@@ -138,7 +142,7 @@ export function suggestWhen(text: string, nowMs = Date.now(), max = 8, tr: Tr = 
     for (const u of units) {
       if (prefix && !u.aliases.some((a) => a.startsWith(prefix))) continue;
       const en = `In ${article ? (u.one === 'hour' ? 'an' : 'a') : word} ${n === 1 ? u.one : u.many}`;
-      add(relText(locale && !article ? new Intl.NumberFormat(locale).format(Number(word)) : word, u.one, article, tr), parseWhen(en, nowMs));
+      add(relText(locale && !article ? new Intl.NumberFormat(locale).format(Number(word)) : word, n, u.one, article, tr), parseWhen(en, nowMs));
     }
     // A bare whole number can also be a time of day: "2" → 2 PM, 2 AM; "14" → 14:00.
     if (!prefix && /^\d{1,2}$/.test(rel[1])) addClockReadings(null, intent);

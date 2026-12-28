@@ -506,7 +506,8 @@ test('the rows of a typed time are in the app\'s language and match its words (#
   assert.deepEqual(rows('morgen fr'), ['Morgen früh']);
   assert.equal(rows('in 2 st')[0], 'In 2 Stunden');
   assert.equal(rows('in einer st')[0], 'In 1 Stunde');
-  assert.equal(rows('nächsten mo')[0], 'Nächsten Montag');
+  assert.equal(rows('nächsten di')[0], 'Nächsten Dienstag');
+  assert.equal(rows('nächsten mon')[0], 'Nächsten Monat');
   assert.equal(rows('fr 3')[0], 'Freitag 15:00');
   // Each row keeps the time of its English reading.
   assert.equal(suggestWhen('morgen fr', NOW, 8, de, 'de-DE')[0].at, suggestWhen('tomorrow mo', NOW)[0].at);
