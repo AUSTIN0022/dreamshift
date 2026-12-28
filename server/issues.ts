@@ -1307,11 +1307,12 @@ export function importUpdates(person: string | null, list: ImportedIssue[]): num
   }).length;
 }
 
-/** The outside ids of a source's issues this person sees that are still open here (a run again asks for their state). */
+/** The outside ids of a source's issues this person sees that are open here or were open there when last seen (a run again
+ *  asks for their state, so a close there is recorded also while the to-do is done here and a reopen then follows). */
 export function openImported(person: string | null, source: 'linear' | 'github' | 'csv'): IssueExt[] {
   const f = load();
   const me = meOf(person);
-  return f.issues.filter((i) => i.ext?.[source] && !closed(i.status) && sees(f, me, i)).map((i) => i.ext!);
+  return f.issues.filter((i) => i.ext?.[source] && (!closed(i.status) || !closed(i.ext!.state ?? i.status)) && sees(f, me, i)).map((i) => i.ext!);
 }
 
 /** How many to-dos from a source this person sees here, and how many of them are open (Settings › To-dos › Import). */
