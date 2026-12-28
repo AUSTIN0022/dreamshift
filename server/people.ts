@@ -151,9 +151,16 @@ export function personByLogin(login: string): Person | undefined {
   const mesh = /^([a-z0-9][a-z0-9-]{0,62})@taskdesk\.invalid$/.exec(login.toLowerCase());
   return mesh ? current().byId.get(mesh[1]) : undefined;
 }
+/** A new list of people: everyone new in it gets what the service sets up per person at its start (onPersonAdded),
+ *  also when the service's own write (a rename, a role) reads the file first that root just added someone to. */
+function take(next: State): void {
+  const before = state;
+  state = next;
+  if (before) for (const p of next.people) if (!before.byId.has(p.id)) runHooks(addedHooks, p, `after adding ${p.id}`);
+}
 /** Reads people.json again (after it was edited). */
 export function reloadPeople(): void {
-  state = load();
+  take(load());
 }
 /** The same while the service runs, after root added a person (addperson.ts syncAddStatus): a shared server never
  *  turns single-user on the way. A file that is gone for a moment (root's `install` replaces it by unlink and copy)
@@ -161,7 +168,7 @@ export function reloadPeople(): void {
 export function reloadPeopleLive(): boolean {
   const next = load();
   if (state?.multiplayer && (!next.multiplayer || next.people.length === 0)) return false;
-  state = next;
+  take(next);
   return true;
 }
 
@@ -243,6 +250,28 @@ export function setAdmin(id: PersonId, admin: boolean): Person | null {
   return getPerson(id) ?? null;
 }
 
+/** One hook's callers: each runs even when one before it throws. */
+function runHooks<T>(hooks: ((v: T) => void)[], v: T, what: string): void {
+  for (const fn of hooks) {
+    try {
+      fn(v);
+    } catch (e) {
+      console.error(`taskdesk: ${what}: ${(e as Error).message}`);
+    }
+  }
+}
+
+/**
+ * Called with a person just added to people.json while the service runs (Settings › Team, read again by
+ * reloadPeopleLive): the one place where everything the service sets up per person at its start hangs, so an added
+ * person needs no restart (secretmigrate.ts their kit's link to the vaults, browser.ts their server browser, mobile.ts
+ * their phone pairing token).
+ */
+const addedHooks: ((p: Person) => void)[] = [];
+export function onPersonAdded(fn: (p: Person) => void): void {
+  addedHooks.push(fn);
+}
+
 /** Called with the id of a person just taken out of people.json (index.ts closes their open app windows). */
 const removedHooks: ((id: PersonId) => void)[] = [];
 export function onPersonRemoved(fn: (id: PersonId) => void): void {
@@ -260,12 +289,6 @@ export function dropPerson(id: PersonId): boolean {
   if (rest.length === data.people.length) return false;
   data.people = rest;
   writePeopleFile(data);
-  for (const fn of removedHooks) {
-    try {
-      fn(id);
-    } catch (e) {
-      console.error(`taskdesk: after removing ${id}: ${(e as Error).message}`);
-    }
-  }
+  runHooks(removedHooks, id, `after removing ${id}`);
   return true;
 }
