@@ -850,6 +850,10 @@ export function slackConversations(hits) {
   return [...out.values()]
 }
 
+/** A Slack user's name as Slack shows it: the display name first, then the full name. The one order for the Inbox,
+ *  the Slack view and the Slack messenger's Settings. */
+export const slackName = u => u?.profile?.display_name || u?.profile?.real_name || u?.real_name || u?.name || ''
+
 /** The workspace's people by id: name (Slack's display name first, as Slack shows it), full name, avatar (a public
  *  address), bot. One cache file per workspace for the Inbox sync and the Slack view, each entry asked again after a
  *  day; a lookup Slack refuses (a rate limit) is not stored, so it is asked again on the next read. */
@@ -861,7 +865,7 @@ export async function slackPeople(fetcher, token, team, ids, now = Date.now()) {
     if (cache[id] && now - (cache[id].at ?? 0) < DAY) continue
     try {
       const u = (await slackCall(fetcher, token, 'users.info', { user: id })).user
-      cache[id] = { name: u?.profile?.display_name || u?.profile?.real_name || u?.real_name || u?.name || id, full: u?.profile?.real_name || u?.real_name || undefined, avatar: u?.profile?.image_72 || u?.profile?.image_48 || undefined, ...(u?.is_bot || u?.is_app_user ? { bot: true } : {}), at: now }
+      cache[id] = { name: slackName(u) || id, full: u?.profile?.real_name || u?.real_name || undefined, avatar: u?.profile?.image_72 || u?.profile?.image_48 || undefined, ...(u?.is_bot || u?.is_app_user ? { bot: true } : {}), at: now }
       changed = true
     } catch {}
   }

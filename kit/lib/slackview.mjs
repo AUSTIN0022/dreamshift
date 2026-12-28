@@ -7,7 +7,7 @@
 // files are fetched here (Slack's file addresses need the token) and handed over as data: addresses; avatars and
 // custom emoji are public addresses the service loads through its image proxy (server/mailimg.ts).
 import path from 'node:path'
-import { adapterOf, connectorsOf, DM_THREADS, SLACK, slackCall, slackPeople, slackToken, threadReplies } from './inboxsync.mjs'
+import { adapterOf, connectorsOf, DM_THREADS, SLACK, slackCall, slackName, slackPeople, slackToken, threadReplies } from './inboxsync.mjs'
 import { CACHE_DIR, CONFIG_DIR, readJson, writeJson } from './util.mjs'
 import fs from 'node:fs'
 
@@ -263,7 +263,7 @@ export async function members(c, { fetcher = fetch, now = Date.now() } = {}) {
     const r = await slackCall(fetcher, token, 'users.list', { limit: 200, cursor })
     for (const u of r.members ?? []) {
       if (!u?.id || u.deleted || u.is_bot || u.is_app_user || u.id === 'USLACKBOT') continue
-      const name = u.profile?.display_name || u.profile?.real_name || u.real_name || u.name
+      const name = slackName(u)
       if (!name) continue
       const full = u.profile?.real_name || u.real_name
       out.push({ id: u.id, name: cutText(String(name), 80), ...(full && full !== name ? { full: cutText(String(full), 120) } : {}), ...(u.profile?.image_48 || u.profile?.image_72 ? { avatar: u.profile.image_48 || u.profile.image_72 } : {}) })
