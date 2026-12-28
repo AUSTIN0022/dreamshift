@@ -355,7 +355,7 @@ fun IssuesScreen(
         // The page closes only once the add went through: a failed one keeps it, with the typed title and the error.
         var addBusy by remember { mutableStateOf(false) }
         var addError by remember { mutableStateOf<String?>(null) }
-        IssueEditor(null, list, byTaskId, actions, simple = simple, offline = offline, onDismiss = { adding = false; draft = null }, onOpenTask = {},
+        IssueEditor(null, list, byTaskId, actions, simple = simple, offline = offline, onDismiss = { if (!addBusy) { adding = false; draft = null } }, onOpenTask = {},
             defaults = draft ?: IssueDefaults(
                 status = if (forMe) "todo" else "backlog",
                 assignee = if (forMe) list.me else null,

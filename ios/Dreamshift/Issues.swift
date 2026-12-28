@@ -9,8 +9,8 @@ import SwiftUI
 enum IssueRules {
     /// A new to-do's page closes only once the add went through (web `addThenClear`): a failed add keeps the page open
     /// with the typed title, and its error shows there. True when it was added.
-    @MainActor static func addThenClose(_ add: () async -> Bool, close: () -> Void) async -> Bool {
-        guard await add() else { return false }
+    static func addThenClose(_ error: String?, close: () -> Void) -> Bool {
+        guard error == nil else { return false }
         close()
         return true
     }
@@ -1404,10 +1404,13 @@ struct IssueEditor: View {
             .background(Palette.bg)
             .navigationTitle(issue == nil ? tr("New to-do") : "")
             .navigationBarTitleDisplayMode(.inline)
+            .interactiveDismissDisabled(busy)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button { dismiss() } label: { Image(systemName: "xmark") }
                         .accessibilityLabel(tr("Cancel"))
+                        // Not while a new to-do saves: its error shows on this page.
+                        .disabled(busy)
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button(issue == nil ? tr("Add") : tr("Save")) { save() }
@@ -1739,9 +1742,8 @@ struct IssueEditor: View {
             busy = true
             addError = nil
             Task {
-                var failed: String?
-                let added = await IssueRules.addThenClose({ failed = await store.addIssue(f); return failed == nil }, close: { dismiss() })
-                if !added { addError = failed }
+                let e = await store.addIssue(f)
+                if !IssueRules.addThenClose(e, close: { dismiss() }) { addError = e }
                 busy = false
             }
         }

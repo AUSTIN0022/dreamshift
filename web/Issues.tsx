@@ -1545,6 +1545,8 @@ function QuickAdd({ inputRef, onAdd, onClose, groupName, simple }: { inputRef: R
         bare
         ref={inputRef}
         value={v}
+        // Read-only while it saves: keys typed then would be cleared with the saved title.
+        readOnly={busy}
         onChange={(e) => setV(e.target.value)}
         placeholder={simple ? (groupName ? tr("New to-do in {group}…", { group: groupName }) : tr("New to-do…")) : groupName ? tr("New to-do in {group}… we sort and tag it for you", { group: groupName }) : tr("New to-do… we sort and tag it for you")}
         aria-label={tr("New to-do")}
@@ -1626,6 +1628,7 @@ function InlineAdd({
           ref={inputRef}
           autoFocus
           value={v}
+          readOnly={busy}
           placeholder={placeholder}
           aria-label={placeholder}
           onChange={(e) => setV(e.target.value)}

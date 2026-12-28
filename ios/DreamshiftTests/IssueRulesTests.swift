@@ -9,12 +9,12 @@ final class IssueRulesTests: XCTestCase {
 
     /// web/issues.test.ts: the new to-do page closes only once the add went through; a failed add (a 503) keeps it
     /// open with the typed title.
-    @MainActor func testAddThenCloseKeepsThePageWhenAddingFails() async {
+    func testAddThenCloseKeepsThePageWhenAddingFails() {
         var closed = false
-        let failed = await IssueRules.addThenClose({ false }, close: { closed = true })
+        let failed = IssueRules.addThenClose("Not connected", close: { closed = true })
         XCTAssertFalse(failed)
         XCTAssertFalse(closed, "a failed add keeps the page and its title")
-        let added = await IssueRules.addThenClose({ true }, close: { closed = true })
+        let added = IssueRules.addThenClose(nil, close: { closed = true })
         XCTAssertTrue(added)
         XCTAssertTrue(closed)
     }
