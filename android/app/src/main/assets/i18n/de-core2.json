@@ -107,6 +107,8 @@
  "Gone": "Weg",
  "Signing in again needs a real Dreamshift, not the demo.": "Neu anmelden geht nur mit einem echten Dreamshift, nicht in der Demo.",
  "Voice is off in the demo.": "Sprache ist in der Demo aus.",
+ "A label needs a name.": "Ein Tag braucht einen Namen.",
+ "A group needs a name.": "Eine Gruppe braucht einen Namen.",
  "No such issue.": "Dieses To-do gibt es nicht.",
  "No such chat": "Diesen Chat gibt es nicht",
  "This chat is no longer available.": "Dieser Chat ist nicht mehr verfügbar.",

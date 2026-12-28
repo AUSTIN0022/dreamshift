@@ -19,6 +19,8 @@ private typealias Obj = MutableMap<String, Any?>
  * comes back with a done card, like an agent would.
  */
 object Demo {
+    /** A group's key as the server takes it (server/issues.ts): 1 to 6 capital letters or digits, a letter first. */
+    private val GROUP_KEY = Regex("[A-Z][A-Z0-9]{0,5}")
     const val HOST = "demo.taskdesk.invalid"
     private const val S = "/home/alice/Source/"
     /** How long the demo agent takes to answer a question on a card (tests set 0). */
@@ -457,7 +459,7 @@ object Demo {
                 return encode(i)
             }
             url == "/api/issues/labels" -> {
-                val n = (b["name"] as? String).orEmpty().replace(Regex("\\s+"), " ").trim().take(30)
+                val n = IssueRules.cleanName(b["name"] as? String, 30) ?: throw dev.taskdesk.mobile.api.ApiException(400, tr("A label needs a name."))
                 val was = s.issueLabels.firstOrNull { (it["name"] as? String).equals(b["was"] as? String, true) }
                 val l = s.issueLabels.firstOrNull { (it["name"] as? String).equals(n, true) } ?: was
                     ?: mutableMapOf<String, Any?>("name" to n, "color" to "#9f7aea").also { s.issueLabels.add(it) } // i18n-ignore
@@ -475,14 +477,12 @@ object Demo {
                 return OK
             }
             url == "/api/issues/groups" -> {
-                val n = (b["name"] as? String).orEmpty().replace(Regex("\\s+"), " ").trim().take(40)
+                val n = IssueRules.cleanName(b["name"] as? String, 40) ?: throw dev.taskdesk.mobile.api.ApiException(400, tr("A group needs a name."))
                 s.issueGroups.firstOrNull { (it["name"] as? String).equals(n, true) }?.let { return encode(it) }
-                val words = n.split(' ')
-                val base = ((b["key"] as? String)?.trim()?.takeIf { it.isNotEmpty() }
-                    ?: if (words.size > 1) words.joinToString("") { it.take(1) }.take(4) else n.take(3)).uppercase()
-                var key = base
-                var m = 2
-                while (s.issueGroups.any { it["key"] == key }) key = "$base${m++}"
+                // The server's rule (server/issues.ts addGroupTo): a typed key when it is free and valid, else one from the name.
+                val taken = s.issueGroups.mapNotNull { it["key"] as? String }
+                val typed = (b["key"] as? String)?.uppercase().orEmpty()
+                val key = if (GROUP_KEY.matches(typed) && typed !in taken) typed else IssueRules.groupKeyFor(n, taken)
                 val g: Obj = mutableMapOf("id" to "ig${++s.n}", "name" to n, "color" to ((b["color"] as? String) ?: "#9f7aea"), "key" to key, "owner" to s.person, "shared" to (b["shared"] != false)) // i18n-ignore
                 s.issueGroups.add(g)
                 return encode(g)
@@ -490,12 +490,12 @@ object Demo {
             url.startsWith("/api/issues/groups/") && method == "POST" -> {
                 val g = s.issueGroups.firstOrNull { it["id"] == p.getOrNull(3) } ?: throw dev.taskdesk.mobile.api.ApiException(404, tr("Not in the demo"))
                 if ("name" in b) {
-                    val n = (b["name"] as? String).orEmpty().replace(Regex("\\s+"), " ").trim().take(40)
-                    if (n.isNotEmpty() && s.issueGroups.none { it !== g && (it["name"] as? String).equals(n, true) }) g["name"] = n
+                    val n = IssueRules.cleanName(b["name"] as? String, 40)
+                    if (n != null && s.issueGroups.none { it !== g && (it["name"] as? String).equals(n, true) }) g["name"] = n
                 }
                 (b["color"] as? String)?.let { g["color"] = it }
                 (b["shared"] as? Boolean)?.let { g["shared"] = it }
-                (b["key"] as? String)?.trim()?.uppercase()?.takeIf { it.isNotEmpty() && it != g["key"] && s.issueGroups.none { x -> x["key"] == it } }?.let { k ->
+                (b["key"] as? String)?.trim()?.uppercase()?.takeIf { GROUP_KEY.matches(it) && it != g["key"] && s.issueGroups.none { x -> x["key"] == it } }?.let { k ->
                     s.issues.filter { it["group"] == g["id"] }.forEach { i ->
                         (i["key"] as? String)?.substringAfterLast('-')?.let { num -> i["key"] = "$k-$num" }
                     }

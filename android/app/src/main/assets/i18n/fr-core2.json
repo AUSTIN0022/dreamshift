@@ -107,6 +107,8 @@
   "Gone": "Disparu",
   "Signing in again needs a real Dreamshift, not the demo.": "Se reconnecter nécessite un vrai Dreamshift, pas la démo.",
   "Voice is off in the demo.": "La voix est désactivée dans la démo.",
+  "A label needs a name.": "Un tag a besoin d'un nom.",
+  "A group needs a name.": "Un groupe a besoin d'un nom.",
   "No such issue.": "Cette tâche n’existe pas.",
   "No such chat": "Cette discussion n’existe pas",
   "This chat is no longer available.": "Cette discussion n’est plus disponible.",

@@ -7,6 +7,8 @@ import Foundation
 /// issues are web/demo.json (a resource of the app), the same file the web, the desktop app and Android's Demo.kt read;
 /// its `_about` says how the relative times work.
 enum Demo {
+    /// A group's key as the server takes it (server/issues.ts): 1 to 6 capital letters or digits, a letter first.
+    private static func isGroupKey(_ k: String) -> Bool { k.range(of: "^[A-Z][A-Z0-9]{0,5}$", options: .regularExpression) != nil }
     static let host = "demo.taskdesk.invalid"
     static let pairing = Pairing(host: host, port: 5272, token: "demo")
     private typealias Obj = [String: Any]
@@ -480,8 +482,7 @@ enum Demo {
         // Issues: a new one goes into the backlog (or to the person); changes merge in, "title" is the text.
         if p.count >= 2, p[1] == "issues" {
             if p.count == 3, p[2] == "labels", method == "POST" {
-                let raw = (b["name"] as? String ?? "").replacingOccurrences(of: "\\s+", with: " ", options: .regularExpression).trimmingCharacters(in: .whitespaces)
-                let n = String(raw.prefix(30))
+                guard let n = IssueRules.cleanName(b["name"] as? String, max: 30) else { throw Failure(code: 400, message: tr("A label needs a name.")) }
                 let wasName = (b["was"] as? String)?.lowercased()
                 let wasIdx = wasName.flatMap { w in s.issueLabels.firstIndex { ($0["name"] as? String)?.lowercased() == w } }
                 let sameIdx = s.issueLabels.firstIndex { ($0["name"] as? String)?.lowercased() == n.lowercased() }
@@ -519,15 +520,12 @@ enum Demo {
                 return ok
             }
             if p.count == 3, p[2] == "groups", method == "POST" {
-                let raw = (b["name"] as? String ?? "").replacingOccurrences(of: "\\s+", with: " ", options: .regularExpression).trimmingCharacters(in: .whitespaces)
-                let n = String(raw.prefix(40))
+                guard let n = IssueRules.cleanName(b["name"] as? String, max: 40) else { throw Failure(code: 400, message: tr("A group needs a name.")) }
                 if let existing = s.issueGroups.first(where: { ($0["name"] as? String)?.lowercased() == n.lowercased() }) { return encode(existing) }
-                let words = n.split(separator: " ")
-                let customKey = (b["key"] as? String)?.trimmingCharacters(in: .whitespaces)
-                let base = (customKey?.isEmpty == false ? customKey! : (words.count > 1 ? String(words.compactMap { $0.first }.prefix(4)) : String(n.prefix(3)))).uppercased()
-                var key = base
-                var m = 2
-                while s.issueGroups.contains(where: { $0["key"] as? String == key }) { key = "\(base)\(m)"; m += 1 }
+                // The server's rule (server/issues.ts addGroupTo): a typed key when it is free and valid, else one from the name.
+                let taken = s.issueGroups.compactMap { $0["key"] as? String }
+                let typed = (b["key"] as? String)?.uppercased() ?? ""
+                let key = isGroupKey(typed) && !taken.contains(typed) ? typed : IssueRules.groupKeyFor(n, taken: taken)
                 s.n += 1
                 let g: Obj = ["id": "ig\(s.n)", "name": n, "color": (b["color"] as? String) ?? "#9f7aea", "key": key, "owner": "demo", "shared": (b["shared"] as? Bool) ?? true] // i18n-ignore
                 s.issueGroups.append(g)
@@ -536,9 +534,7 @@ enum Demo {
             if p.count == 4, p[2] == "groups", method == "POST" {
                 guard let gi = s.issueGroups.firstIndex(where: { $0["id"] as? String == p[3] }) else { throw Failure(code: 404, message: tr("Not in the demo")) }
                 if b["name"] != nil {
-                    let raw = (b["name"] as? String ?? "").replacingOccurrences(of: "\\s+", with: " ", options: .regularExpression).trimmingCharacters(in: .whitespaces)
-                    let n = String(raw.prefix(40))
-                    if !n.isEmpty, !s.issueGroups.enumerated().contains(where: { $0.offset != gi && ($0.element["name"] as? String)?.lowercased() == n.lowercased() }) {
+                    if let n = IssueRules.cleanName(b["name"] as? String, max: 40), !s.issueGroups.enumerated().contains(where: { $0.offset != gi && ($0.element["name"] as? String)?.lowercased() == n.lowercased() }) {
                         s.issueGroups[gi]["name"] = n
                     }
                 }
@@ -546,7 +542,7 @@ enum Demo {
                 if let sh = b["shared"] as? Bool { s.issueGroups[gi]["shared"] = sh }
                 if let rawK = b["key"] as? String {
                     let k = rawK.trimmingCharacters(in: .whitespaces).uppercased()
-                    if !k.isEmpty, k != s.issueGroups[gi]["key"] as? String, !s.issueGroups.contains(where: { $0["key"] as? String == k }) {
+                    if isGroupKey(k), k != s.issueGroups[gi]["key"] as? String, !s.issueGroups.contains(where: { $0["key"] as? String == k }) {
                         let gid = s.issueGroups[gi]["id"] as? String
                         for idx in s.issues.indices where s.issues[idx]["group"] as? String == gid {
                             if let oldKey = s.issues[idx]["key"] as? String, let num = oldKey.split(separator: "-").last {

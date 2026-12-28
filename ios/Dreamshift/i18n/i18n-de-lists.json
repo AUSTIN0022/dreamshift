@@ -326,6 +326,8 @@
   "Voice": "Diktieren",
   "Voice input": "Spracheingabe",
   "Voice is off in the demo.": "Sprache ist in der Demo aus.",
+  "A label needs a name.": "Ein Tag braucht einen Namen.",
+  "A group needs a name.": "Eine Gruppe braucht einen Namen.",
   "Voice message · {time}": "Sprachnachricht · {time}",
   "Voice off": "Sprache aus",
   "Waiting for room": "Wartet auf Platz",

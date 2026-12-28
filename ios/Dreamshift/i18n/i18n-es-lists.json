@@ -326,6 +326,8 @@
   "Voice": "Voz",
   "Voice input": "Entrada de voz",
   "Voice is off in the demo.": "La voz está desactivada en la demo.",
+  "A label needs a name.": "Una etiqueta necesita un nombre.",
+  "A group needs a name.": "Un grupo necesita un nombre.",
   "Voice message · {time}": "Mensaje de voz · {time}",
   "Voice off": "Voz desactivada",
   "Waiting for room": "Esperando hueco",

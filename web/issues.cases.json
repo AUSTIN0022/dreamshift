@@ -1,5 +1,5 @@
 {
-  "about": "The To-dos page's Display rules (web/issues.ts orderSorter, groupIssues, doneLast, recentEnough, visibleGroupIds) the blockers (blockState, waitsFor, canceledBlockers, makesLoop, blockerChoices) and the board's lanes (boardLaneIds, peopleLaneName), run by web/issues.test.ts, Android IssueRulesTest and iOS IssueRulesTests. Change them together.",
+  "about": "The To-dos page's Display rules (web/issues.ts orderSorter, groupIssues, doneLast, recentEnough, visibleGroupIds) the blockers (blockState, waitsFor, canceledBlockers, makesLoop, blockerChoices) and the board's lanes (boardLaneIds, peopleLaneName), a new group's key and the names of labels and groups (groupKeyFor, cleanLabel, cleanGroupName), run by web/issues.test.ts, Android IssueRulesTest and iOS IssueRulesTests. Change them together.",
   "rows": [
     { "n": "a", "priority": 2, "order": 2, "at": 10, "updatedAt": 50, "due": "2026-12-20", "text": "banana", "status": "todo", "labels": ["bug", "ios"], "assignee": "me", "group": "g1" },
     { "n": "b", "priority": 2, "order": 3, "at": 30, "updatedAt": 20, "due": "2026-12-12", "text": "Apple", "status": "progress", "labels": ["Bug"], "assignee": "agent", "group": "g1" },
@@ -117,5 +117,34 @@
       { "id": "d", "set": ["b", "c"], "loop": false }
     ],
     "choices": { "b": ["d", "f", "g"], "d": ["b", "e", "f", "g", "h", "i"] }
+  },
+  "groupKeys": {
+    "about": "A new group's key from its name (web/issues.ts groupKeyFor; the server and the demo on every app use it): initials of several words (at most 4), else the first 3 letters, accents off and letters like ø, ł, þ, æ spelled out, a letter first (else G before it), I alone is IS, a digit makes it unique against the keys taken.",
+    "cases": [
+      {"name": "Side project", "taken": [], "key": "SP"},
+      {"name": "Dreamshift", "taken": [], "key": "DRE"},
+      {"name": "Dreamshift", "taken": ["DRE", "DRE2"], "key": "DRE3"},
+      {"name": "Łódź", "taken": [], "key": "LOD"},
+      {"name": "Ørsted", "taken": [], "key": "ORS"},
+      {"name": "Þór and Ægir", "taken": [], "key": "TAA"},
+      {"name": "Ægir", "taken": [], "key": "AEG"},
+      {"name": "Büro", "taken": [], "key": "BUR"},
+      {"name": "2026 plans", "taken": [], "key": "G2P"},
+      {"name": "I", "taken": [], "key": "IS"},
+      {"name": "!!!", "taken": [], "key": "G"},
+      {"name": "Ab-cd ef gh ij", "taken": [], "key": "ACEG"},
+      {"name": "sales_ops", "taken": [], "key": "SO"},
+      {"name": "Apis", "taken": ["API"], "key": "API2"}
+    ]
+  },
+  "cleanNames": {
+    "about": "A label's name (cleanLabel, at most 30) and a group's (cleanGroupName, at most 40): one line, spaces folded, trimmed, never half an emoji; nothing left is no name (null).",
+    "cases": [
+      {"kind": "label", "text": "  Release \t notes\n ", "name": "Release notes"},
+      {"kind": "label", "text": "   ", "name": null},
+      {"kind": "label", "text": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaa😀", "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaa"},
+      {"kind": "group", "text": "Side   project", "name": "Side project"},
+      {"kind": "group", "text": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb🙂x", "name": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"}
+    ]
   }
 }

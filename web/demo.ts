@@ -8,6 +8,8 @@ import data from './demo.json' with { type: 'json' };
 import { t as tr } from './i18n.ts';
 import { matches } from './search.ts';
 import { clip } from './imagerefs.ts';
+import { cleanLabel, groupKeyFor } from './issues.ts';
+import { cleanGroupName } from './todos.ts';
 import { PRACTICE_BOT_ID } from './demolink.ts';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -182,6 +184,9 @@ export const nextFinish = (s: DemoState): number | null => {
 
 const ok = (body: unknown = { ok: true }): DemoAnswer => ({ status: 200, body });
 const missing = (what = 'Not in the demo'): DemoAnswer => ({ status: 404, body: { error: what } });
+const bad = (what: string): DemoAnswer => ({ status: 400, body: { error: what } });
+/** A group's key as the server takes it (server/issues.ts): 1 to 6 capital letters or digits, a letter first. */
+const GROUP_KEY = /^[A-Z][A-Z0-9]{0,5}$/;
 
 function newTask(s: DemoState, now: number, prompt: string, cwd: unknown, d: DemoData): Obj {
   s.n += 1;
@@ -305,7 +310,8 @@ export function handle(s: DemoState, method: string, path: string, body: unknown
   }
   if (p[1] === 'issues') {
     if (p[2] === 'labels' && p.length === 3 && method === 'POST') {
-      const n = String(b.name ?? '').replace(/\s+/g, ' ').trim().slice(0, 30);
+      const n = cleanLabel(b.name);
+      if (!n) return bad('A label needs a name.');
       const was = typeof b.was === 'string' ? s.issueLabels.find((x) => String(x.name).toLowerCase() === b.was.toLowerCase()) : undefined;
       let l = s.issueLabels.find((x) => String(x.name).toLowerCase() === n.toLowerCase()) ?? was;
       if (!l) {
@@ -327,14 +333,14 @@ export function handle(s: DemoState, method: string, path: string, body: unknown
       return ok();
     }
     if (p[2] === 'groups' && p.length === 3 && method === 'POST') {
-      const n = String(b.name ?? '').replace(/\s+/g, ' ').trim().slice(0, 40);
+      const n = cleanGroupName(b.name);
+      if (!n) return bad('A group needs a name.');
       const same = s.issueGroups.find((x) => String(x.name).toLowerCase() === n.toLowerCase());
       if (same) return ok(same);
-      const words = n.split(' ');
-      const base = (typeof b.key === 'string' && b.key.trim() ? b.key.trim() : words.length > 1 ? words.map((w) => w.slice(0, 1)).join('').slice(0, 4) : n.slice(0, 3)).toUpperCase();
-      let key = base;
-      let m = 2;
-      while (s.issueGroups.some((x) => x.key === key)) key = `${base}${m++}`;
+      // The server's rule (server/issues.ts addGroupTo): a typed key when it is free and valid, else one from the name.
+      const taken = s.issueGroups.map((x) => String(x.key));
+      const typed = typeof b.key === 'string' ? b.key.toUpperCase() : '';
+      const key = GROUP_KEY.test(typed) && !taken.includes(typed) ? typed : groupKeyFor(n, taken);
       s.n += 1;
       const g: Obj = { id: `ig${s.n}`, name: n, color: typeof b.color === 'string' ? b.color : '#9f7aea', key, owner: d.person.id, shared: b.shared !== false };
       s.issueGroups.push(g);
@@ -344,14 +350,14 @@ export function handle(s: DemoState, method: string, path: string, body: unknown
       const g = s.issueGroups.find((x) => x.id === p[3]);
       if (!g) return missing('No such group.');
       if ('name' in b) {
-        const n = String(b.name ?? '').replace(/\s+/g, ' ').trim().slice(0, 40);
+        const n = cleanGroupName(b.name);
         if (n && !s.issueGroups.some((x) => x !== g && String(x.name).toLowerCase() === n.toLowerCase())) g.name = n;
       }
       if (typeof b.color === 'string') g.color = b.color;
       if (typeof b.shared === 'boolean') g.shared = b.shared;
       if (typeof b.key === 'string') {
         const k = b.key.trim().toUpperCase();
-        if (k && k !== g.key && !s.issueGroups.some((x) => x.key === k)) {
+        if (GROUP_KEY.test(k) && k !== g.key && !s.issueGroups.some((x) => x.key === k)) {
           for (const i of s.issues) if (i.group === g.id && typeof i.key === 'string') i.key = `${k}-${i.key.split('-').pop()}`;
           g.key = k;
         }
