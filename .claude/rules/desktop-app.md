@@ -83,3 +83,5 @@ Folders under the name Dreamshift (`.claude/rules/dreamshift-paths.md`): the app
 Names in the app's JavaScript: `pnpm typecheck` fails on a name or imported member in `electron/` that is not defined (`scripts/js-names.mjs`, `electron/tsconfig.json`; `.claude/rules/js-names.md`). Don't add source-reading tests that only check a name is defined; a test reads `main.cjs` only for wiring the check cannot see.
 
 See also `multi-server` (the saved servers in `server.json`, File › Server, switching and removing).
+
+Cua Driver (computer use) on the person's computer: the app keeps it on the Mac, Windows and Linux in one shared code path (`electron/cuadriver.cjs` `createKeeper`, started from `main.cjs`), installed only after the person's yes to computer use and kept current; the details per OS and the CI install checks (`scripts/mac-cua-check.mjs`, `windows-cua-check.mjs`, `linux-cua-check.mjs`) are in `computer-channel`.
