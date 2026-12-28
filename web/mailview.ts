@@ -106,13 +106,17 @@ export const isSignoff = (line: string) => {
 /** Whether the line below a sign-off goes on with the message ("Could you send it by Friday?") and starts no signature:
  *  a name, title or company has hardly any lower-case words ("Jane Doe, Head of Sales"). "iPhone", "e:" and addresses
  *  are no words here, and a "> " line is a quote. */
+// The full stop of every script (".", "!", "?", "。", "؟", "।", "։", …): one rule for a word's end and the line's end.
+const STOP = String.raw`\p{Sentence_Terminal}`;
+const ENDS_SENTENCE = new RegExp(`${STOP}$`, "u");
+const LOWER_WORD = new RegExp(String.raw`^\p{Ll}[\p{Ll}'’-]+[,;:${STOP}]*$`, "u");
 export const isProse = (line: string) => {
   const l = line.trim();
   if (l.startsWith(">")) return false;
   // Scripts without letter case can't match the lowercase word check below.
-  if (/\p{Lo}/u.test(l) && /\p{Sentence_Terminal}$/u.test(l)) return true;
-  const lower = l.split(/\s+/).filter((w) => /^\p{Ll}[\p{Ll}'’-]+[,.;:!?]*$/u.test(w)).length;
-  return lower >= 3 || (lower > 0 && /\p{Sentence_Terminal}$/u.test(l));
+  if (/\p{Lo}/u.test(l) && ENDS_SENTENCE.test(l)) return true;
+  const lower = l.split(/\s+/).filter((w) => LOWER_WORD.test(w)).length;
+  return lower >= 3 || (lower > 0 && ENDS_SENTENCE.test(l));
 };
 
 /** A plain-text mail as Superhuman shows it: the body up to the sign-off (or the "-- " signature line), the rest
