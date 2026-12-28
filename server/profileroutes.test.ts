@@ -25,6 +25,26 @@ test('POST /api/settings/name saves the person\'s own name; never an agent, neve
   assert.equal(getSettings(null).name, 'Kim');
 });
 
+test('name, language and the rebrand reveal: the phone path and POST /api/settings are one entry with one check', async () => {
+  const agent = { ...LOCAL_CTX, via: 'task-1' };
+  for (const [phone, field, key, value] of [['name', 'name', 'name', 'Robin'], ['language', 'language', 'language', 'de'], ['brand-revealed', 'revealed', 'brandRevealed', true]] as const) {
+    assert.equal((await callApi(LOCAL_CTX, 'POST', `/api/settings/${phone}`, { [field]: value })).status, 200, phone);
+    assert.equal(getSettings(null)[key], value, phone);
+    assert.equal((await callApi(LOCAL_CTX, 'POST', '/api/settings', { [key]: value })).status, 200, key);
+  }
+  // Agents: refused for the name and the reveal on both routes, also with the tour's onboarded; the language is theirs too.
+  assert.equal((await callApi(agent, 'POST', '/api/settings', { name: 'Agent' })).status, 403);
+  assert.equal((await callApi(agent, 'POST', '/api/settings', { name: 'Agent', onboarded: true })).status, 403);
+  assert.equal((await callApi(agent, 'POST', '/api/settings', { brandRevealed: false })).status, 403);
+  assert.equal(getSettings(null).name, 'Robin');
+  assert.equal(getSettings(null).brandRevealed, true);
+  // The same refusals: a language outside the list on both routes.
+  const web = await callApi(LOCAL_CTX, 'POST', '/api/settings', { language: 'xx' });
+  const phone = await callApi(LOCAL_CTX, 'POST', '/api/settings/language', { language: 'xx' });
+  assert.deepEqual([web.status, web.body], [phone.status, phone.body]);
+  await callApi(LOCAL_CTX, 'POST', '/api/settings/language', { language: 'en' });
+});
+
 test('POST /api/settings/names-in-app-language toggles namesInAppLanguage; /api/me reports it', async () => {
   const on = await callApi(LOCAL_CTX, 'POST', '/api/settings/names-in-app-language', { on: true });
   assert.deepEqual(on.body, { on: true });
