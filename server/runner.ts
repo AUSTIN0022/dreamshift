@@ -10,7 +10,7 @@ import { closeOpenBugOffers, notABug, offerReport, reportRepo } from './bugrepor
 import { REPAIR_WAIT_MS, addFailure, careForJob, jobRanFine, loadCare, queueRepair, queuedRepairs, saveCare, setRepair, wantsRepair, withCare, type FailureInput } from './care.ts';
 import { isRetroJob, nightSignals, nightWork, nightlyOffHere, retroKit } from './retro.ts';
 import { openModel } from './openmodels.ts';
-import { activity, type By as ActBy } from './activity.ts';
+import { activity, backToBotsRow, type By as ActBy } from './activity.ts';
 import os from 'node:os';
 import path from 'node:path';
 import fs from 'node:fs';
@@ -6712,7 +6712,8 @@ async function settleTurn(taskId: string, run: Run) {
       const bot = standingBot(getTask(taskId) ?? {});
       if (bot) closeOpenDone(taskId, 'Back to Bots');
       updateTask(taskId, bot ? backToBots() : { status: 'archived', pending: null, remindAt: null });
-      activity(taskId, 'archive', bot ? 'Back to Bots' : 'Back to Scheduled: nothing left to decide');
+      if (bot) backToBotsRow(taskId);
+      else activity(taskId, 'archive', 'Back to Scheduled: nothing left to decide');
       return;
     }
     updateTask(taskId, { status: 'input', pending: outcome.done && !paused ? 'done' : 'ask' });
