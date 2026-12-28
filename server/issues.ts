@@ -20,6 +20,7 @@ import { cleanDue, cleanGroupName, nextColor, pastFires, type Zone } from '../we
 import { todoCardOf } from '../shared/items/chatitem.ts';
 import { blockState, byIdOf, cleanLabel, groupKeyFor, isGroupKey, ISSUE_STATUSES, makesLoop, type IssueStatus } from '../web/issues.ts';
 import { clip } from '../web/imagerefs.ts';
+import { UNDO_DEFAULT } from '../web/sendlater.ts';
 
 export type { IssueStatus } from '../web/issues.ts';
 /** Who does it: a person's id ('me' on a single-person install), 'agent', or nobody. */
@@ -911,6 +912,8 @@ export function watchTasks() {
   } catch (e) {
     console.error(`[issues] ${(e as Error).message}`);
   }
+  // A to-do whose last blocker closed just before the service stopped still starts (checkWaiting sets its timer again).
+  queueWaitingCheck();
   // An agent's issue whose task is gone (deleted while the service was down, or an old to-do's task): as on a delete.
   try {
     const tasks = listTasks();
@@ -1255,6 +1258,11 @@ function ensureGroupWithKey(f: File, me: string, { name, key, generatedKey }: Im
 export type WaitHooks = { start: (i: Issue) => Promise<void> };
 let hooks: WaitHooks | null = null;
 export const setWaitHooks = (h: WaitHooks | null) => void (hooks = h);
+/** A blocker stays done or deleted this long before what waits for it starts, so Undo of a wrong tick or delete starts
+ *  nothing: 10 s (the Inbox's default Undo send, `UNDO_DEFAULT`), longer than every app's Undo toast (web 8 s, iPhone
+ *  6 s, Android 6 s). */
+export const START_AFTER_MS = UNDO_DEFAULT * 1000;
+let startTimer: NodeJS.Timeout | undefined;
 const starting = new Set<string>();
 let checkQueued = false;
 function queueWaitingCheck() {
@@ -1279,7 +1287,14 @@ export function checkWaiting(): Issue[] {
   const f = load();
   const by = byIdOf(f.issues);
   // A deleted blocker no longer counts: one whose blockers are all deleted is free, and starts like a ready one.
-  const ready = f.issues.filter((i) => startsWhenReady(i) && !starting.has(i.id) && ['ready', 'free'].includes(blockState(i, by)));
+  const free = f.issues.filter((i) => startsWhenReady(i) && !starting.has(i.id) && ['ready', 'free'].includes(blockState(i, by)));
+  // It starts START_AFTER_MS after its last blocker closed; a blocker opened (or put back) before then stops it here.
+  const now = Date.now();
+  const dueAt = (i: Issue) => Math.max(...i.blockedBy!.map((id) => by.get(id)?.doneAt ?? removed.get(id)?.at ?? 0)) + START_AFTER_MS;
+  const ready = free.filter((i) => dueAt(i) <= now);
+  clearTimeout(startTimer);
+  const next = Math.min(...free.filter((i) => !ready.includes(i)).map(dueAt));
+  if (next < Infinity) (startTimer = setTimeout(queueWaitingCheck, next - now)).unref();
   for (const i of ready) {
     if (!hooks) break;
     starting.add(i.id);
