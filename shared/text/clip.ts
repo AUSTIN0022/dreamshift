@@ -17,13 +17,33 @@ export function clipDots(text: string, max: number): string {
   return text.length <= max ? text : `${clip(text, max - 1)}…`;
 }
 
-/** `value` as JSON (indented by 2) of at most `max` characters that still parses: the strings inside are cut with
- *  clipDots, never the JSON text (a cut text is no JSON, and its reader then guesses from the first fields, #7736).
- *  Longer than `max` only when the keys and short values alone are. Tool inputs of every engine are stored with it. */
+/** `value` as JSON (indented by 2) of at most `max` characters that still parses (a cut text is no JSON, and its reader
+ *  then guesses from the first fields). First the longest strings are cut, all to the longest length that fits; when
+ *  even that would cut short strings (a file's path), the long ones go to "…" and the short ones stay whole, then lists
+ *  keep their first entries. A step's tool input of every engine is stored with it. */
 export function clipJson(value: unknown, max: number): string {
-  let text = JSON.stringify(value, null, 2) ?? '';
-  const cut = (v: unknown, n: number): unknown =>
-    typeof v === 'string' ? clipDots(v, n) : Array.isArray(v) ? v.map((x) => cut(x, n)) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, cut(x, n)])) : v;
-  for (let n = max; text.length > max && n >= 8; n = Math.floor(n / 2)) text = JSON.stringify(cut(value, n), null, 2);
-  return text;
+  const whole = JSON.stringify(value, null, 2) ?? '';
+  if (whole.length <= max) return whole;
+  const v: unknown = JSON.parse(whole);
+  // Strings longer than `long` are cut to `to`; lists keep `items` entries.
+  const at = (long: number, to = long, items = Infinity): string => {
+    const cut = (x: unknown): unknown =>
+      typeof x === 'string' ? (x.length > long ? clipDots(x, to) : x) : Array.isArray(x) ? x.slice(0, items).map(cut) : x && typeof x === 'object' ? Object.fromEntries(Object.entries(x).map(([k, y]) => [k, cut(y)])) : x;
+    return JSON.stringify(cut(v), null, 2);
+  };
+  /** The largest n in [lo, hi] for which `ok(n)`, or lo - 1. */
+  const most = (lo: number, hi: number, ok: (n: number) => boolean) => {
+    let n = lo - 1;
+    while (lo <= hi) {
+      const mid = Math.floor((lo + hi) / 2);
+      if (ok(mid)) (n = mid), (lo = mid + 1);
+      else hi = mid - 1;
+    }
+    return n;
+  };
+  const SHORT = 160;
+  const n = most(SHORT, max, (m) => at(m).length <= max);
+  if (n >= SHORT) return at(n);
+  const items = most(0, max, (k) => at(SHORT, 1, k).length <= max);
+  return items >= 0 ? at(SHORT, 1, items) : Array.isArray(v) ? '[]' : v && typeof v === 'object' ? '{}' : '""';
 }

@@ -3,9 +3,8 @@
 import type { ChatItem, ItemStatus, Phase } from '../../../shared/contracts/chatitem.gen.ts';
 import { engineStatus, toItem } from '../../../shared/items/chatitem.ts';
 import { isOwnFlagNotice } from '../../../shared/items/hiddenrows.ts';
-import { clip, clipEnd } from '../../../web/imagerefs.ts';
+import { clip, clipEnd, clipJson } from '../../../shared/text/clip.ts';
 import { AppServerMapper, type CodexTurnEvent } from '../../codexturn.ts';
-import { clipJson } from '../../../shared/text/clip.ts';
 import {
   buildReasoningItem,
   extractToolResultText,

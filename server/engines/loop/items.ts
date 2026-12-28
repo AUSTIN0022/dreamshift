@@ -2,8 +2,7 @@
 // ids. Keeps process/HTTP I/O in server/agentloop.ts and server/runner.ts.
 import type { ChatItem, Phase, Tone } from '../../../shared/contracts/chatitem.gen.ts';
 import { exitCodeOf, toItem } from '../../../shared/items/chatitem.ts';
-import { clip } from '../../../web/imagerefs.ts';
-import { clipJson } from '../../../shared/text/clip.ts';
+import { clip, clipJson } from '../../../shared/text/clip.ts';
 import {
   buildReasoningItem,
   editLineStats,
