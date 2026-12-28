@@ -60,7 +60,7 @@ object CatalogRules {
             .map { SPELL[it] ?: it.toString() }.joinToString("")
             .replace(Regex("[^a-z0-9-]+"), "-").trim('-').take(40)
     private val MARKS = Regex("\\p{M}+")
-    /** Letters NFKD does not split, as kit/lib/letters.mjs spells them. */
+    /** Letters NFKD does not split, as kit/lib/letters.mjs spells them; the cases in web/letters.cases.json hold the three to it. */
     private val SPELL = mapOf(
         'ı' to "i", 'ə' to "a", 'ø' to "o", 'æ' to "ae", 'œ' to "oe", 'ł' to "l", 'đ' to "d", 'ð' to "d", 'þ' to "th",
         'ß' to "ss", 'ħ' to "h", 'ŧ' to "t",
