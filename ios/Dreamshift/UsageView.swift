@@ -837,6 +837,8 @@ struct AIModelsView: View {
     private func saveProviderCap(_ p: ProviderUsage, _ five: Int?, _ week: Int?) {
         guard let api = store.api else { return }
         capFor = nil
+        // The cap it has already: nothing to save, no Undo (the web's saveProviderCap).
+        if five == p.cap?.fiveHour && week == p.cap?.sevenDay { return }
         let name = p.email.flatMap { $0.isEmpty ? nil : $0 } ?? p.name
         Task {
             do {
@@ -844,6 +846,12 @@ struct AIModelsView: View {
                 let text = AccountMenu.capText(cap)
                 note = text.isEmpty ? tr("{name}: no usage cap", ["name": name]) : tr("{name}: chats stop using it at {cap}", ["name": name, "cap": text])
                 error = nil
+                // Undo (the web's Z) puts the cap before back.
+                let before = p.cap
+                store.undoable(tr("Changed the usage cap of {name}", ["name": name])) {
+                    _ = try await api.providerCap(p.id, fiveHour: before?.fiveHour, sevenDay: before?.sevenDay)
+                    await load(refresh: false)
+                }
             } catch {
                 self.error = error.localizedDescription
             }
@@ -1059,12 +1067,19 @@ struct AIModelsView: View {
     private func saveCap(_ a: AccountUsage, _ five: Int?, _ week: Int?) {
         guard let api = store.api else { return }
         capFor = nil
+        if five == a.cap?.fiveHour && week == a.cap?.sevenDay { return }
         Task {
             do {
                 let cap = try await api.accountCap(a.id, fiveHour: five, sevenDay: week)
                 let text = AccountMenu.capText(cap)
                 note = text.isEmpty ? tr("{name}: no usage cap", ["name": a.displayName]) : tr("{name}: chats stop using it at {cap}", ["name": a.displayName, "cap": text])
                 error = nil
+                // Undo (the web's Z) puts the cap before back.
+                let before = a.cap
+                store.undoable(tr("Changed the usage cap of {name}", ["name": a.displayName])) {
+                    _ = try await api.accountCap(a.id, fiveHour: before?.fiveHour, sevenDay: before?.sevenDay)
+                    await load(refresh: false)
+                }
             } catch {
                 self.error = error.localizedDescription
             }
