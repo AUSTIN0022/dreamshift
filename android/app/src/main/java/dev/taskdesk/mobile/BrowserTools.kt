@@ -21,16 +21,22 @@ fun previewAddress(input: String): String? {
 }
 
 private val HOST = Regex("""^(https?://)([^/:?#@\[]+)""", RegexOption.IGNORE_CASE)
-/** What java.net.URI refuses but a browser encodes: spaces (also Unicode ones), control characters, " < > \\ ^ ` { | }
- *  and a % that starts no %XX. Percent-encoded as UTF-8; everything else stays as it is. */
-private fun uriSafe(s: String): String {
+/** What java.net.URI refuses but a browser encodes: spaces (also Unicode ones), control characters, " < > \\ ^ ` { | },
+ *  a % that starts no %XX, and after the host [ ] and every # after the first. Percent-encoded as UTF-8; tabs and line
+ *  breaks are dropped, as a browser does with a pasted address; everything else stays as it is. */
+private fun uriSafe(raw: String): String {
+    val s = raw.replace(Regex("[\t\r\n]"), "")
+    val pathAt = s.indexOf("://").let { at -> if (at < 0) 0 else s.indexOfAny(charArrayOf('/', '?', '#'), at + 3).let { if (it < 0) s.length else it } }
     val out = StringBuilder()
+    var hashes = 0
     var i = 0
     while (i < s.length) {
         val cp = s.codePointAt(i)
         val hex = { k: Int -> k < s.length && s[k] in "0123456789abcdefABCDEF" }
+        if (cp == '#'.code) hashes++
         val refused = if (cp == '%'.code) !(hex(i + 1) && hex(i + 2))
-        else Character.isWhitespace(cp) || Character.isSpaceChar(cp) || Character.isISOControl(cp) || (cp < 128 && "\"<>\\^`{|}".indexOf(cp.toChar()) >= 0)
+        else Character.isWhitespace(cp) || Character.isSpaceChar(cp) || Character.isISOControl(cp) || (cp < 128 && "\"<>\\^`{|}".indexOf(cp.toChar()) >= 0) ||
+            (i >= pathAt && (cp == '['.code || cp == ']'.code || (cp == '#'.code && hashes > 1)))
         if (refused) String(Character.toChars(cp)).toByteArray(Charsets.UTF_8).forEach { out.append('%').append("%02X".format(it.toInt() and 0xFF)) }
         else out.appendCodePoint(cp)
         i += Character.charCount(cp)

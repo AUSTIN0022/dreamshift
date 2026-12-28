@@ -23,6 +23,8 @@ class BrowserToolsTest {
         assertEquals("https://example.com/docs?q=1", previewAddress("example.com/docs?q=1"))
         assertEquals("https://example.com/?q=a%20b", previewAddress("https://example.com/?q=a b"))
         assertEquals("https://example.com/?q=a%7Cb&p=%25zz&r=%41", previewAddress("https://example.com/?q=a|b&p=%zz&r=%41"))
+        assertEquals("https://a.com/p%5B1%5D#/route%23anchor", previewAddress("https://a.com/p[1]#/route#anchor"))
+        assertEquals("http://[::1]:5173/a", previewAddress("[::1]:5173/a"))
         assertEquals("https://www.google.com/search?q=hello%20world", previewAddress("hello world"))
         // Words with a colon are searched, not refused as a scheme.
         assertEquals("https://www.google.com/search?q=TypeError%3A%20x", previewAddress("TypeError: x"))
