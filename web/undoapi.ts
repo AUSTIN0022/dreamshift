@@ -2,7 +2,7 @@
 // (undo.ts). Most of these cannot be taken back safely (a key went to the server, a phone was paired, a message went
 // to an agent): Z then says why. Some can, from the call's own arguments or answer (a setup item ticked, a place added).
 // Calls that only read or open something (a terminal, a preview, a ticket) are not listed and record nothing.
-// The places of a click that record a real inverse themselves (archive, rename, model, to-dos, …) call api without an
+// The places of a click that record a real inverse themselves (archive, rename, to-dos, …) call api without an
 // entry here. Tested in undoapi.test.ts.
 // The texts are thunks (`() => t("…")`): translated at the click in the person's language, never at import time.
 
