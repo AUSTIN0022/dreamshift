@@ -15,6 +15,8 @@ const raw = {
   setKey: async () => ({}),
   compact: async () => Promise.reject(new Error("busy")),
   issues: async () => [],
+  setModel: async (id: string, provider: string, model: string, _was?: object) => void calls.push(`model ${id} ${provider}/${model}`),
+  setTraits: async (id: string, traits: object) => void calls.push(`traits ${id} ${JSON.stringify(traits)}`),
 };
 const api = withUndo(raw);
 
@@ -39,6 +41,15 @@ test("withUndo: inverses from the arguments and the answer", async () => {
   assert.equal(history.size(), 4);
   for (let i = 0; i < 4; i++) assert.equal((await undoLast()).ok, true);
   assert.deepEqual(calls, ["stop t1", "setup gh done", "awake false m1", "awake true m1", "remove p1", "setup gh undone", "resume t1"]);
+});
+
+test("withUndo: a model change is one step: Z puts back the model and the options it changed (#7738)", async () => {
+  history.clear();
+  calls.length = 0;
+  await api.setModel("t1", "claude", "sonnet", { provider: "codex", model: "gpt-5.5", traits: { reasoningEffort: "high" } });
+  assert.equal(history.size(), 1);
+  assert.equal((await undoLast()).ok, true);
+  assert.deepEqual(calls, ["model t1 claude/sonnet", "model t1 codex/gpt-5.5", 'traits t1 {"reasoningEffort":"high"}']);
 });
 
 test("withUndo: a place updated by id (a rename) records no step here; the click records its own", async () => {

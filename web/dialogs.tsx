@@ -1009,8 +1009,7 @@ export function TaskModel({ task, onClose, onDone }: { task: Task; onClose: () =
               // Instant: closes and says so at once; a failure is flashed.
               onDone(tr('Model: {model}.', { model: modelName(models, providers, m) }));
               const was = task.route ? { provider: 'auto', model: 'auto' } : { provider: task.provider ?? 'claude', model: task.model };
-              record(tr('Model {model} for “{title}”', { model: modelName(models, providers, m), title: task.title.slice(0, 40) }), () => api.setModel(task.id, was.provider, was.model));
-              api.setModel(task.id, m.provider, m.model).catch((e) => onDone(tr('Could not change the model: {error}', { error: (e as Error).message })));
+              api.setModel(task.id, m.provider, m.model, was).catch((e) => onDone(tr('Could not change the model: {error}', { error: (e as Error).message })));
             }}
           />
         </div>

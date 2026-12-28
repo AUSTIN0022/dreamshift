@@ -47,6 +47,17 @@ export const UNDO_TABLE: Record<string, Entry> = {
     what: () => t("Changed the model options"),
     inverse: (api, a) => () => api.setTraits(...([a[0], a[2] ?? {}, a[1]] as never[])),
   },
+  // Every model change (the button under the reply box, ⌘K › Model, the limit banner's Continue on …): Z puts back the
+  // model before and, when the pick changed them too, its options.
+  setModel: {
+    what: () => t("Changed the model"),
+    inverse: (api, a) => {
+      const id = String(a[0]);
+      const was = a[3] as { provider: string; model: string; traits?: Record<string, unknown> } | undefined;
+      if (!was) return null;
+      return () => Promise.all([api.setModel(...([id, was.provider, was.model, {}] as never[])), was.traits && api.setTraits(...([id, was.traits] as never[]))]);
+    },
+  },
   setRouteMode: {
     what: () => t("Changed the Automatic mode"),
     inverse: (api, a) => (a[2] ? () => api.setRouteMode(...([a[0], a[2], a[1]] as never[])) : null),
@@ -322,7 +333,7 @@ export const AT_CLICK = [
   "providerCap",
   // "Use for new chats" (ModelsPage.tsx, dialogs.tsx useForNew): its undo puts back the default, the order and the account.
   "useForNew",
-  "setModel", "use", "switchAccount", "defaultPlace", "openSideChat", "setSeen", "create", "todoTask", "reply", "setBugOffers", "setClipboard",
+  "use", "switchAccount", "defaultPlace", "openSideChat", "setSeen", "create", "todoTask", "reply", "setBugOffers", "setClipboard",
   "remind", "fork", "setBot", "archiveBot", "nameJob", "cronJob", "setWork", "rename", "saveSettings", "accountOrder", "providerEmail",
   "addTodo", "editTodo", "deleteTodo", "addTodoGroup", "editTodoGroup", "deleteTodoGroup",
   "addIssue", "editIssue", "deleteIssue", "restoreIssue", "addIssueGroup", "editIssueGroup", "deleteIssueGroup", "setIssueLabel", "deleteIssueLabel",

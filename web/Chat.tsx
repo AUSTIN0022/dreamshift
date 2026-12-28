@@ -3506,8 +3506,7 @@ export const Chat = memo(function Chat(props: {
                       onClick={() => {
                         setSwitchingTo(p.id);
                         const was = { provider: task.provider ?? "claude", model: task.model ?? "" };
-                        record(tr("Switched to {name}", { name: p.name ?? p.id }), () => api.setModel(task.id, was.provider, was.model));
-                        void api.setModel(task.id, p.id, "").catch((e) => {
+                        void api.setModel(task.id, p.id, "", was).catch((e) => {
                           setSwitchingTo(null);
                           flashNote((e as Error).message);
                         });
