@@ -148,9 +148,25 @@ export function personByLogin(login: string): Person | undefined {
   const mesh = /^([a-z0-9][a-z0-9-]{0,62})@taskdesk\.invalid$/.exec(login.toLowerCase());
   return mesh ? current().byId.get(mesh[1]) : undefined;
 }
+/** Called each time people.json was read again while the service runs (removeperson.ts: chats of someone no longer
+ *  in it leave them, also after a change by hand that only a later write or add brings in). */
+const readHooks: (() => void)[] = [];
+export function onPeopleRead(fn: () => void): void {
+  readHooks.push(fn);
+}
+function afterRead(): void {
+  for (const fn of readHooks) {
+    try {
+      fn();
+    } catch (e) {
+      console.error(`people: ${(e as Error).message}`);
+    }
+  }
+}
 /** Reads people.json again (after it was edited). */
 export function reloadPeople(): void {
   state = load();
+  afterRead();
 }
 /** The same while the service runs, after root added a person (addperson.ts syncAddStatus): a shared server never
  *  turns single-user on the way. A file that is gone for a moment (root's `install` replaces it by unlink and copy)
@@ -159,6 +175,7 @@ export function reloadPeopleLive(): boolean {
   const next = load();
   if (state?.multiplayer && (!next.multiplayer || next.people.length === 0)) return false;
   state = next;
+  afterRead();
   return true;
 }
 

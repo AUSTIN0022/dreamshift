@@ -43,6 +43,7 @@ import { startGithubRefresh } from './github.ts';
 import { handleVaultMcp } from './vaultmcp.ts';
 import { engineSafeAnswer, handleEngineMcp } from './enginemcp.ts';
 import { migrateUndoFields, runMigrations } from './migrate.ts';
+import { leaveGoneOwners } from './removeperson.ts';
 import { DATA_DIR, broadcast, getEvents, getTask, indexPrs, listTasks, onChange, ownerOnlyTask } from './store.ts';
 import { noteStopping, restartNotice } from './serverupdate.ts';
 import { hiddenRow } from '../shared/items/hiddenrows.ts';
@@ -841,6 +842,8 @@ try {
 }
 // Tasks from before the one Undo record (store.ts `undo`) move their old fields into it.
 migrateUndoFields();
+// Chats of people no longer in people.json leave them before the clock starts (removeperson.ts).
+leaveGoneOwners();
 
 // Mac mode: what tasks left behind ends; sessions left from the last run end before recover() resumes them (cleanup.ts).
 if (!isServer() && !DEMO) await startCleanup();
