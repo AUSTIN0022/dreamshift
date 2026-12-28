@@ -301,10 +301,11 @@ function eventPayload(obj: Record<string, unknown>, ev: WebhookEvent): WebhookPa
   // GitHub repeats dozens of API links in every object (`*_url`, and `url` on api.github.com); the web link (GitHub's
   // `html_url`, Sentry's `web_url`) is the one worth reading. CI payloads (`workflow_run`, `check_run`, `check_suite`)
   // list `pull_requests[]` with only an API `url` and no `html_url`, so turn that PR link into its web link before
-  // dropping the rest of `api.github.com`. An account's page (next to `login`) and a repository's page (next to
-  // `full_name`) are left out too: every delivery names who sent it and the repository it is about, so that link would
-  // send it into any task that once printed it (taskForLinks), such as one that cloned the repository. The repository's
-  // website (`homepage`) is no link field, so it routes nothing either.
+  // dropping the rest of `api.github.com`. The page of an account (next to `login`), a repository (`full_name`) and an
+  // app, team or enterprise (`slug`) is left out too: deliveries repeat who sent them, the repository and the app that
+  // ran a check, so that link would send them into any task that once printed it (taskForLinks), such as one that
+  // cloned the repository. The repository's website (`homepage`) is no link field, so it routes nothing either. The
+  // link fields keep the payload's order: the delivery's own object comes first in GitHub's JSON.
   const subjectLinks: string[] = [];
   // Sentry puts what the site's own client sent (`contexts`, `request`) inside `data.event`: only a link directly on
   // `data` or on the object one level below it (`data.event`, `data.issue`) names the alert.
@@ -320,14 +321,14 @@ function eventPayload(obj: Record<string, unknown>, ev: WebhookEvent): WebhookPa
         if (pr) return (subjectLinks.push(`https://github.com/${pr[1]}/pull/${pr[2]}`), subjectLinks.at(-1));
       }
       if (typeof v === 'string' && v.startsWith('https://api.github.com/')) return undefined;
-      if (k === 'html_url' && (typeof this.login === 'string' || typeof this.full_name === 'string')) return undefined;
+      if (k === 'html_url' && ['login', 'full_name', 'slug'].some((f) => typeof this[f] === 'string')) return undefined;
       if (typeof v === 'string' && linkField(k) && (!own || own.includes(this))) subjectLinks.push(v);
       return v;
     },
     1,
   );
   if (text.length > WEBHOOK_MAX_TEXT) text = `${clip(text, WEBHOOK_MAX_TEXT - 40)}\n… (cut: the payload was longer)`;
-  return { title: clip(title.replace(/\s+/g, ' '), WEBHOOK_MAX_TITLE), text, source: ev.sender, subjectLinks: deliveryLinks(subjectLinks.join(' ')) };
+  return { title: clip(title.replace(/\s+/g, ' '), WEBHOOK_MAX_TITLE), text, source: ev.sender, subjectLinks: withoutContext(linksIn(subjectLinks.join(' ')).slice(0, DELIVERY_LINKS_MAX)) };
 }
 
 export function parseWebhookPayload(
@@ -450,10 +451,12 @@ const DELIVERY_LINKS_MAX = 50;
 /** The links of a delivery that may name a task's work, most specific first. A link another one of the delivery
  *  extends is left out: that is the context (a pull request's repository), not the subject. */
 export function deliveryLinks(text: string): string[] {
-  const all = linksIn(text).slice(0, DELIVERY_LINKS_MAX);
-  return all
-    .filter((u) => !all.some((o) => o !== u && (o.startsWith(`${u}/`) || o.startsWith(`${u}?`))))
-    .sort((a, b) => b.length - a.length);
+  return withoutContext(linksIn(text).slice(0, DELIVERY_LINKS_MAX)).sort((a, b) => b.length - a.length);
+}
+
+/** The links without those another one extends, in their order. */
+function withoutContext(all: string[]): string[] {
+  return all.filter((u) => !all.some((o) => o !== u && (o.startsWith(`${u}/`) || o.startsWith(`${u}?`))));
 }
 
 /** The links a delivery is routed by: the ones its sender names (`links`) first, then those of its text; for a

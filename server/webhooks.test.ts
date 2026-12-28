@@ -666,18 +666,27 @@ test("a GitHub delivery whose only link is its repository's page or website star
   const repo = 'https://github.com/acme/shop';
   store.addEvent(mk('clone'), { kind: 'assistant', text: `Cloned ${repo} into ./shop.` });
   store.addEvent(mk('docs'), { kind: 'tool', name: 'Read', summary: 'README.md', input: 'README.md', result: 'Website: https://shop.example.com/' });
+  const app = 'https://github.com/apps/github-actions';
+  store.addEvent(mk('app'), { kind: 'assistant', text: `The check comes from ${app}.` });
+  const milestone = `${repo}/milestone/3`;
+  store.addEvent(mk('milestone'), { kind: 'assistant', text: `Made ${milestone}` });
   const pr7 = mk('PR 7');
   store.addEvent(pr7, { kind: 'assistant', text: `Opened ${repo}/pull/7` });
-  // As GitHub sends it: every delivery repeats the repository, with its page and its website.
+  // As GitHub sends it: every delivery repeats the repository (its page and its website) and who sent it.
   const repository = { full_name: 'acme/shop', html_url: repo, homepage: 'https://shop.example.com' };
+  const sender = { login: 'someone', html_url: 'https://github.com/someone' };
   const route = (event: string, body: object) => {
-    const p = webhooks.parseWebhookPayload(JSON.stringify({ ...body, repository }), 'application/json', { sender: 'GitHub', event });
+    const p = webhooks.parseWebhookPayload(JSON.stringify({ ...body, repository, sender }), 'application/json', { sender: 'GitHub', event });
     assert.ok(p.ok);
     return webhooks.taskForLinks(null, webhooks.routeLinks(p.payload));
   };
-  assert.equal(route('check_suite', { action: 'completed', check_suite: { conclusion: 'failure', pull_requests: [] } }), null);
+  const suite = (pullRequests: object[]) => ({ action: 'completed', check_suite: { conclusion: 'failure', pull_requests: pullRequests, app: { slug: 'github-actions', html_url: app } } });
+  assert.equal(route('check_suite', suite([])), null);
   assert.equal(route('issues', { action: 'opened', issue: { number: 77, title: 'Login', html_url: `${repo}/issues/77` } }), null);
+  assert.deepEqual(route('check_suite', suite([{ url: 'https://api.github.com/repos/acme/shop/pulls/7' }])), { taskId: pr7, link: `${repo}/pull/7` });
   assert.deepEqual(route('pull_request_review', { action: 'submitted', review: { html_url: `${repo}/pull/7#pullrequestreview-9` }, pull_request: { html_url: `${repo}/pull/7` } }), { taskId: pr7, link: `${repo}/pull/7` });
+  // The delivery's own page comes before a longer link it also carries (its milestone).
+  assert.deepEqual(route('pull_request', { action: 'closed', pull_request: { html_url: `${repo}/pull/7`, milestone: { html_url: milestone } } }), { taskId: pr7, link: `${repo}/pull/7` });
   store.flushTasks(); // before after() removes the data folder
 });
 
