@@ -6829,14 +6829,19 @@ export function App() {
     changeLanguage,
     stepsMode,
   ]);
+  /** A command from the palette or the Mac app's menu closes what is open over the chat first (New chat, the model
+   *  accounts, the link picker, Remind me later…): it belongs to the chat on screen, which the command may change. */
+  const closeOverlays = () => {
+    setCreating(false);
+    setAccounts(false);
+    setLinkPicker(false);
+    setRemind(false);
+  };
   const runCmd = useCallback(
     (id: string) => {
       const c = commands.find((x) => x.id === id);
       if (!c) return;
-      setCreating(false);
-      setAccounts(false);
-      setLinkPicker(false);
-      setRemind(false);
+      closeOverlays();
       c.run();
     },
     [commands],
@@ -6965,7 +6970,7 @@ export function App() {
         setPalette(false);
         // Go › a list: through switchTab like G W and ⌘1–5 (without a Working tab, Working opens Active).
         const tab = TABS.find((t) => id === `tab-${t.id}`);
-        if (tab) switchTabRef.current(tab.id);
+        if (tab) (closeOverlays(), switchTabRef.current(tab.id));
         else runCmd(id);
       }
     };
