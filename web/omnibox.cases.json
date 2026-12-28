@@ -22,6 +22,14 @@
    "HTTP://Example.com/A"
   ],
   [
+   "https://example.com/?q=a b",
+   "https://example.com/?q=a b"
+  ],
+  [
+   "https://exa mple.com",
+   "https://www.google.com/search?q=https%3A%2F%2Fexa%20mple.com"
+  ],
+  [
    "müller.de/kontakt",
    "https://müller.de/kontakt"
   ],

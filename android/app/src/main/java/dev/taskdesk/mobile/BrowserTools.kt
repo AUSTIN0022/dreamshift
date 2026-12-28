@@ -26,6 +26,7 @@ private val HOST = Regex("""^(https?://)([^/:?#@\[]+)""", RegexOption.IGNORE_CAS
 object Omnibox {
     private val SCHEME = Regex("""^[a-z][a-z0-9+.-]*://""", RegexOption.IGNORE_CASE)
     private val WEB = Regex("""^https?://""", RegexOption.IGNORE_CASE)
+    private val FULL_WITH_PATH = Regex("""^https?://[^\s/?#]+[/?#]""", RegexOption.IGNORE_CASE)
     private val BARE_SCHEME = Regex("""^(javascript|vbscript|data|blob|file|about|view-source|mailto|tel|sms|intent):""", RegexOption.IGNORE_CASE)
     private val LOCAL = Regex("""^(localhost|\[::1])(:[0-9]+)?([/?#]|$)""", RegexOption.IGNORE_CASE)
     private val NAMED = Regex("""^[\p{L}\p{M}\p{N}_-]+(\.[\p{L}\p{M}\p{N}_-]+)+(:[0-9]+)?([/?#]|$)""")
@@ -42,10 +43,12 @@ object Omnibox {
         return (if (LOCAL_HOST.matches(host)) "http://" else "https://") + s
     }
 
-    /** Does the input look like an address rather than words to search for? A host may have letters of any script. */
+    /** Does the input look like an address rather than words to search for? A host may have letters of any script. A
+     *  space makes it words, except after the host of a full http(s) address. */
     fun looksLikeUrl(q: String): Boolean {
         val s = q.trim()
-        if (s.isEmpty() || s.any { it.isWhitespace() } || numberLike(s)) return false
+        if (s.isEmpty() || numberLike(s)) return false
+        if (s.any { it.isWhitespace() } && !FULL_WITH_PATH.containsMatchIn(s)) return false
         return SCHEME.containsMatchIn(s) || LOCAL.containsMatchIn(s) || NAMED.containsMatchIn(s) || IP.containsMatchIn(s)
     }
 

@@ -137,10 +137,12 @@ export function numberLike(q: string): boolean {
 }
 
 /** Does the input look like an address (opens it) rather than words to search for? A host may have letters of any script
- *  (müller.de, пример.рф), as in a browser. */
+ *  (müller.de, пример.рф), as in a browser. A space makes it words, except after the host of a full http(s) address
+ *  (a pasted "https://example.com/?q=a b" opens, as in a browser). */
 export function looksLikeUrl(q: string): boolean {
   const s = q.trim();
-  if (!s || /\s/.test(s) || numberLike(s)) return false;
+  if (!s || numberLike(s)) return false;
+  if (/\s/.test(s) && !/^https?:\/\/[^\s/?#]+[/?#]/i.test(s)) return false;
   return /^[a-z][a-z0-9+.-]*:\/\//i.test(s) || /^(localhost|\[::1\])(:\d+)?(\/|$|\?|#)/i.test(s) || /^[\p{L}\p{M}\p{N}_-]+(\.[\p{L}\p{M}\p{N}_-]+)+(:\d+)?(\/|$|\?|#)/u.test(s) || /^\d{1,3}(\.\d{1,3}){3}(:\d+)?(\/|$|\?|#)/.test(s);
 }
 
@@ -191,7 +193,13 @@ export function foreignScheme(q: string): boolean {
 export function addressOrSearch(q: string, engine: SearchEngine = 'google'): string | null {
   const s = q.trim();
   if (!s || foreignScheme(s)) return null;
-  if (!looksLikeUrl(s)) return searchUrl(s, engine);
+  return addressOf(s) ?? searchUrl(s, engine);
+}
+
+/** The address part of `addressOrSearch`: the address the input opens, or null for words and foreign schemes. */
+export function addressOf(q: string): string | null {
+  const s = q.trim();
+  if (!s || foreignScheme(s) || !looksLikeUrl(s)) return null;
   if (/^https?:\/\//i.test(s)) return s;
   const host = /^(\[[^\]]*\]|[^:/?#]*)/.exec(s)?.[1] ?? '';
   return /^(?:(?:[\w-]+\.)*localhost|\[::1\]|\d{1,3}(?:\.\d{1,3}){3})$/i.test(host) ? `http://${s}` : `https://${s}`;

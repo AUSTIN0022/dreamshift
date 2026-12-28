@@ -15,10 +15,12 @@ enum Omnibox {
         return (local ? "http://" : "https://") + s
     }
 
-    /// Does the input look like an address rather than words to search for? A host may have letters of any script.
+    /// Does the input look like an address rather than words to search for? A host may have letters of any script. A
+    /// space makes it words, except after the host of a full http(s) address.
     static func looksLikeUrl(_ q: String) -> Bool {
         let s = q.trimmingCharacters(in: .whitespacesAndNewlines)
-        if s.isEmpty || s.contains(where: { $0.isWhitespace }) || numberLike(s) { return false }
+        if s.isEmpty || numberLike(s) { return false }
+        if s.contains(where: { $0.isWhitespace }) && s.firstMatch(of: #/^(?i)https?:\/\/[^\s\/?#]+[\/?#]/#) == nil { return false }
         return s.firstMatch(of: #/^[a-zA-Z][a-zA-Z0-9+.-]*:\/\//#) != nil
             || s.firstMatch(of: #/^(?i)(localhost|\[::1\])(:[0-9]+)?([\/?#]|$)/#) != nil
             || s.firstMatch(of: #/^[\p{L}\p{M}\p{N}_-]+(\.[\p{L}\p{M}\p{N}_-]+)+(:[0-9]+)?([\/?#]|$)/#) != nil
