@@ -267,12 +267,24 @@ export function botTaken<C>(st: { people(): string[]; read(p: string | null): C 
   return st.people().some((k) => k !== keyOf(person) && same(st.read(personOfKey(k))));
 }
 
-/** The person a code in this text links on this messenger (and forgets the code), else null. */
-export function claimCode(id: ChannelId, owner: string | null, text: string, now = Date.now()): boolean {
+/** Whether the person has a link code open on this messenger right now (a mail from a stranger may hold it). */
+export function codeOpen(id: ChannelId, owner: string | null, now = Date.now()): boolean {
+  for (const c of codes.values()) if (c.channel === id && c.person === owner && c.until >= now) return true;
+  return false;
+}
+
+/** The person's open link code on this messenger in this text, else null (the code stays open). */
+export function codeIn(id: ChannelId, owner: string | null, text: string, now = Date.now()): string | null {
   const code = /\bTD-[0-9A-F]{8}\b/i.exec(plainInput(text))?.[0]?.toUpperCase();
   const c = code ? codes.get(code) : undefined;
-  if (!c || c.channel !== id || c.until < now || c.person !== owner) return false;
-  codes.delete(code!);
+  return c && c.channel === id && c.until >= now && c.person === owner ? code! : null;
+}
+
+/** The person a code in this text links on this messenger (and forgets the code), else null. */
+export function claimCode(id: ChannelId, owner: string | null, text: string, now = Date.now()): boolean {
+  const code = codeIn(id, owner, text, now);
+  if (!code) return false;
+  codes.delete(code);
   return true;
 }
 
