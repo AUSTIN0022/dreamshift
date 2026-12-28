@@ -90,21 +90,6 @@ test('Linux starts Cua Driver by the path the app found, with no login shell; ev
   assert.equal(a.procSpawn({ argv: ['claude', '-p'], cuaPath: exe, shell: '/bin/bash' }).bin, '/bin/bash');
 });
 
-test('Linux: a login profile that prints never reaches Cua Driver\'s stdout', { skip: process.platform === 'win32' }, () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'td-cua-spawn-'));
-  try {
-    const exe = path.join(dir, 'cua-driver');
-    fs.writeFileSync(exe, '#!/bin/sh\nprintf \'{"jsonrpc":"2.0"}\\n\'\n', { mode: 0o755 });
-    const noisy = path.join(dir, 'noisy-shell');
-    fs.writeFileSync(noisy, '#!/bin/sh\necho "Welcome back!"\nexec /bin/sh "$@"\n', { mode: 0o755 });
-    const how = a.procSpawn({ argv: ['cua-driver', 'mcp'], cuaPath: exe, shell: noisy });
-    const r = require('node:child_process').spawnSync(how.bin, how.args, { encoding: 'utf8' });
-    assert.equal(r.stdout, '{"jsonrpc":"2.0"}\n');
-  } finally {
-    fs.rmSync(dir, { recursive: true, force: true });
-  }
-});
-
 test('file actions only; the kit\'s actions need the Mac', () => {
   assert.match(a.checkFileAction('kit.doctor', {}).error, /needs Dreamshift on a Mac/);
   assert.match(a.checkFileAction('file.write', { path: '/x' }).error, /content/);

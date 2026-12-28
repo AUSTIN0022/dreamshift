@@ -37,8 +37,8 @@
 //   - Linux: the release's tarball of exactly that version for this computer (`cua-driver-rs-<v>-linux-<arch>.tar.gz`),
 //     checked the same way (SHA256SUMS and both GitHub digests), every entry a plain file or folder inside the
 //     release's own folder, unpacked by the system's tar into a folder of Dreamshift's own
-//     (${XDG_DATA_HOME:-~/.local/share}/taskdesk/cua-driver/<version>), `current` naming the driver in use, older
-//     versions gone, as on Windows. Linux has no OS code signing to check (no Authenticode, no Developer ID): the
+//     (~/.local/share/dreamshift/cua-driver/<version>, `shareDir`), `current` naming the driver in use, the one before
+//     kept until the next update (a running driver reads files beside it), older versions gone. Linux has no OS code signing to check (no Authenticode, no Developer ID): the
 //     checksums are the check, as for the Windows and Mac downloads themselves. No script of trycua runs, no sudo, no
 //     daemon, no systemd unit, no change to the PATH, to ~/.local/bin or to GNOME Shell's extensions (the release's
 //     wayland-helper stays in the folder). A `cua-driver` the person installed themselves (on the PATH or in
@@ -52,6 +52,7 @@ const os = require('node:os');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const { execFile } = require('node:child_process');
+const dreamshiftPaths = require('./dreamshift-paths.cjs');
 
 const MINUTE = 60_000;
 const HOUR = 3600_000;
@@ -184,10 +185,10 @@ function checkKinds(verbose) {
   return null;
 }
 
-/** Dreamshift's own folder for the driver on Linux (XDG data home): one folder per version, `current` names the one in use. */
-function linuxRoot(env = process.env, home = os.homedir(), paths = path.posix) {
-  const data = env.XDG_DATA_HOME && paths.isAbsolute(env.XDG_DATA_HOME) ? env.XDG_DATA_HOME : paths.join(home, '.local', 'share');
-  return paths.join(data, 'taskdesk', 'cua-driver');
+/** Dreamshift's own folder for the driver on Linux (in the app's share folder, `shareDir`, which moves from the name
+ *  taskdesk to dreamshift by itself): one folder per version, `current` names the one in use relative to it. */
+function linuxRoot(home = os.homedir(), fsx = fs) {
+  return path.posix.join(dreamshiftPaths.shareDir(home, fsx), 'cua-driver');
 }
 
 /**
@@ -328,8 +329,10 @@ const readText = (p) => {
 /** The driver `current` in Dreamshift's own folder names: only a path inside that folder, with this file name, that is there. */
 function ownCurrent(root, { read = readText, exists = fs.existsSync, paths = path, file = 'cua-driver' } = {}) {
   if (!root) return null;
-  const cur = String(read(paths.join(root, 'current')) ?? '').trim();
-  const rel = cur && paths.isAbsolute(cur) ? paths.relative(root, cur) : '';
+  const named = String(read(paths.join(root, 'current')) ?? '').trim();
+  // Windows writes the full path, Linux one relative to the folder (it survives the folder's move to the new name).
+  const cur = named ? paths.resolve(root, named) : '';
+  const rel = cur ? paths.relative(root, cur) : '';
   return rel && !rel.startsWith('..') && !paths.isAbsolute(rel) && paths.basename(cur).toLowerCase() === file && exists(cur) ? cur : null;
 }
 
@@ -372,7 +375,7 @@ function find({ platform, env = process.env, home = os.homedir(), exists = fs.ex
     return p && exists(p) ? p : null;
   }
   if (platform !== 'linux') return null;
-  return linuxOwn({ env, home, runnable }) ?? ownCurrent(linuxRoot(env, home), { read, exists, paths: path.posix });
+  return linuxOwn({ env, home, runnable }) ?? ownCurrent(linuxRoot(home), { read, exists, paths: path.posix });
 }
 
 function runFile(bin, args, { env, timeout }) {
@@ -506,30 +509,32 @@ function createKeeper({ platform, arch = process.arch, env = process.env, stateF
   /** The system's tar by its path (no program of the PATH stands in for it): /usr/bin/tar or /bin/tar, NixOS's and Guix's
    *  system profile; else /usr/bin/tar, whose ENOENT then says why. */
   const linuxTar = () => LINUX_TARS.find((p) => exists(p)) ?? LINUX_TARS[0];
+  /** tar's `-z` starts gzip from the PATH: only the system's folders (and tar's own) are on it, never ~/.local/bin. */
+  const tarOpts = () => ({ timeout: INSTALL_TIMEOUT_MS, env: { PATH: [...new Set([path.posix.dirname(linuxTar()), '/usr/bin', '/bin'])].join(':') } });
 
   /** Linux: the checked tarball, only plain files and folders inside its own folder, into Dreamshift's own folder. */
   async function installLinux(pick) {
     const name = linuxTarName(pick.version, arch);
     if (!name) throw new Error(`Cua Driver has no Linux build for ${arch}`);
     const top = linuxTop(name);
-    const root = linuxRoot(env, home);
+    const root = linuxRoot(home);
     const tar = await fetchChecked(pick, name);
-    const tmp = fs.mkdtempSync(path.join(tmpRoot, 'taskdesk-cua-'));
     fs.mkdirSync(root, { recursive: true });
+    const tmp = fs.mkdtempSync(path.join(tmpRoot, 'dreamshift-cua-'));
     const stage = fs.mkdtempSync(path.join(root, `.stage-${pick.version}-`));
     const dest = path.join(root, pick.version);
     let exe;
     try {
       const file = path.join(tmp, name);
       fs.writeFileSync(file, tar);
-      const list = await run(linuxTar(), ['-tzf', file], { timeout: INSTALL_TIMEOUT_MS });
+      const list = await run(linuxTar(), ['-tzf', file], tarOpts());
       if (list.code !== 0) throw failed('tar -t', list);
-      const verbose = await run(linuxTar(), ['-tvzf', file], { timeout: INSTALL_TIMEOUT_MS });
+      const verbose = await run(linuxTar(), ['-tvzf', file], tarOpts());
       if (verbose.code !== 0) throw failed('tar -tv', verbose);
       const bad = checkEntries(list.stdout ?? list.out, top, 'cua-driver') ?? checkKinds(verbose.stdout ?? verbose.out);
       if (bad) throw new Error(`refused: ${bad}`);
       // Not as root: the files get this account as owner, never the archive's.
-      const x = await run(linuxTar(), ['-xzf', file, '-C', stage, '--no-same-owner', '--no-same-permissions'], { timeout: INSTALL_TIMEOUT_MS });
+      const x = await run(linuxTar(), ['-xzf', file, '-C', stage, '--no-same-owner', '--no-same-permissions'], tarOpts());
       if (x.code !== 0) throw failed('tar -x', x);
       const st = fs.lstatSync(path.join(stage, top, 'cua-driver'));
       if (!st.isFile()) throw new Error('refused: cua-driver is not a plain file');
@@ -546,10 +551,12 @@ function createKeeper({ platform, arch = process.arch, env = process.env, stateF
       fs.rmSync(stage, { recursive: true, force: true });
     }
     const got = pick.version;
-    fs.writeFileSync(path.join(root, 'current'), exe);
-    // Older versions go: a running `cua-driver mcp` keeps its open file (Linux removes only the name).
+    // The one in use until now stays until the next update: a running `cua-driver mcp` still reads files beside it.
+    const before = ownCurrent(root, { read, exists, paths: path.posix });
+    const keep = before ? path.posix.basename(path.posix.dirname(before)) : null;
+    fs.writeFileSync(path.join(root, 'current'), path.posix.relative(root, exe));
     for (const d of fs.readdirSync(root)) {
-      if (d !== pick.version && d !== 'current') quietRm(path.join(root, d));
+      if (d !== pick.version && d !== keep && d !== 'current') quietRm(path.join(root, d));
     }
     return got;
   }
@@ -719,7 +726,7 @@ function createKeeper({ platform, arch = process.arch, env = process.env, stateF
       const theirs = linuxOwn({ env, home, runnable });
       if (theirs) return { did: 'nothing', skipped: `a cua-driver of your own is used (${theirs})` };
     }
-    const have = platform === 'mac' ? (exists(macAppBin()) ? macAppBin() : null) : platform === 'linux' ? ownCurrent(linuxRoot(env, home), { read, exists, paths: path.posix }) : bin();
+    const have = platform === 'mac' ? (exists(macAppBin()) ? macAppBin() : null) : platform === 'linux' ? ownCurrent(linuxRoot(home), { read, exists, paths: path.posix }) : bin();
     // The Mac reads the version from the app's Info.plist and runs nothing of it here (#1425).
     const version = have ? (platform === 'mac' ? await macVersion() : await installedVersion(have)) : null;
     // An app there whose version cannot be read is not installed over: replacing it is what App Management guards.

@@ -596,7 +596,7 @@ function linuxWorld({ versions = { '0.73.0': null }, env: extraEnv = {}, consent
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'td-cua-linux-'));
   const home = path.join(dir, 'home');
   fs.mkdirSync(home);
-  const env = { PATH: path.join(dir, 'bin'), XDG_DATA_HOME: path.join(dir, 'data'), ...extraEnv };
+  const env = { PATH: path.join(dir, 'bin'), ...extraEnv };
   const assetsOf = {};
   for (const [v, tgz] of Object.entries(versions)) {
     const name = c.linuxTarName(v, 'x64');
@@ -614,7 +614,7 @@ function linuxWorld({ versions = { '0.73.0': null }, env: extraEnv = {}, consent
     return { ok: true, status: 200, json: async () => JSON.parse(body.toString()), arrayBuffer: async () => body };
   };
   const ran = [];
-  const run = async (bin, args) => {
+  const run = async (bin, args, opts) => {
     ran.push([bin, ...args]);
     if (args[0] === '--version') {
       if (versionFailure) return versionFailure;
@@ -622,6 +622,7 @@ function linuxWorld({ versions = { '0.73.0': null }, env: extraEnv = {}, consent
       return m ? { code: 0, out: `cua-driver ${m[1]}\n`, stdout: `cua-driver ${m[1]}\n` } : { code: 1, out: '', stdout: '' };
     }
     assert.match(bin, /^(\/usr)?\/bin\/tar$/, 'the system\'s tar by its path');
+    assert.equal(opts?.env?.PATH, [...new Set([path.dirname(bin), '/usr/bin', '/bin'])].join(':'), 'gzip only from the system\'s folders');
     // Like runFile: `out` both streams, `stdout` alone. `tarWarns`: a harmless warning on stderr with exit 0.
     try {
       const stdout = execFileSync('tar', args, { encoding: 'utf8' });
@@ -638,7 +639,7 @@ function linuxWorld({ versions = { '0.73.0': null }, env: extraEnv = {}, consent
   let clock = NOW;
   const keeper = c.createKeeper({ platform: 'linux', arch: 'x64', env, home, stateFile: path.join(dir, 'state.json'), tmpRoot: dir, fetchImpl, run, exists, runnable, log: (m) => logs.push(m), onChange: () => changed++, now: () => clock, consent: async () => consent });
   return {
-    keeper, dir, env, home, fetched, ran, logs, root: c.linuxRoot(env, home),
+    keeper, dir, env, home, fetched, ran, logs, root: c.linuxRoot(home),
     get changed() { return changed; },
     publish: (vs) => (published = vs),
     tick: (ms) => (clock += ms),
@@ -650,9 +651,8 @@ test('Linux: the tarball\'s name for this arch, its folder, Dreamshift\'s own fo
   assert.equal(c.linuxTarName('0.76.7', 'arm64'), 'cua-driver-rs-0.76.7-linux-arm64.tar.gz');
   assert.equal(c.linuxTarName('0.76.7', 'ia32'), null, 'no build for it');
   assert.equal(c.linuxTop('cua-driver-rs-0.76.7-linux-arm64.tar.gz'), 'cua-driver-rs-0.76.7-linux-arm64');
-  assert.equal(c.linuxRoot({}, '/home/ann'), '/home/ann/.local/share/taskdesk/cua-driver');
-  assert.equal(c.linuxRoot({ XDG_DATA_HOME: '/data/ann' }, '/home/ann'), '/data/ann/taskdesk/cua-driver');
-  assert.equal(c.linuxRoot({ XDG_DATA_HOME: 'relative' }, '/home/ann'), '/home/ann/.local/share/taskdesk/cua-driver', 'a relative XDG_DATA_HOME is ignored (the spec says so)');
+  const none = { lstatSync: () => { throw new Error('none'); }, statSync: () => { throw new Error('none'); } };
+  assert.equal(c.linuxRoot('/home/ann', none), '/home/ann/.local/share/taskdesk/cua-driver', 'the app\'s share folder (shareDir: the old name until the move links it to the new one)');
   const top = 'cua-driver-rs-0.76.7-linux-x86_64';
   assert.equal(c.checkEntries(`${top}/\n${top}/cua-driver\n${top}/wayland-helper/install.sh\n`, top, 'cua-driver'), null);
   assert.match(c.checkEntries(`${top}/\n${top}/LICENSE\n`, top, 'cua-driver'), /no cua-driver/);
@@ -663,14 +663,15 @@ test('Linux: the tarball\'s name for this arch, its folder, Dreamshift\'s own fo
 });
 
 test('find: Linux takes the person\'s own cua-driver first, else the one Dreamshift keeps (only inside its folder)', () => {
-  const env = { PATH: '/usr/bin', XDG_DATA_HOME: '/d' };
-  const own = '/d/taskdesk/cua-driver/0.73.0/cua-driver';
-  const read = (p) => (p === '/d/taskdesk/cua-driver/current' ? `${own}\n` : null);
+  const env = { PATH: '/usr/bin' };
+  const own = '/home/ann/.local/share/taskdesk/cua-driver/0.73.0/cua-driver';
+  const read = (p) => (p === '/home/ann/.local/share/taskdesk/cua-driver/current' ? '0.73.0/cua-driver\n' : null);
   const nobody = () => false;
   assert.equal(c.find({ platform: 'linux', env, home: '/home/ann', read, exists: (p) => p === own, runnable: nobody }), own);
   assert.equal(c.find({ platform: 'linux', env, home: '/home/ann', read, exists: (p) => p === own, runnable: (p) => p === '/usr/bin/cua-driver' }), '/usr/bin/cua-driver', 'the person\'s own first');
   assert.equal(c.find({ platform: 'linux', env, home: '/home/ann', read: () => '/tmp/cua-driver', exists: () => false, runnable: nobody }), null);
   assert.equal(c.find({ platform: 'linux', env, home: '/home/ann', read: () => '/tmp/cua-driver', exists: (p) => p === '/tmp/cua-driver', runnable: nobody }), null, 'current never points outside its folder');
+  assert.equal(c.find({ platform: 'linux', env, home: '/home/ann', read: () => '../../../../../tmp/cua-driver', exists: () => true, runnable: nobody }), null, 'not with a relative path either');
   assert.equal(c.find({ platform: 'linux', env: { ...env, TASKDESK_CUA: '0' }, home: '/home/ann', read, exists: () => true, runnable: () => true }), null);
 });
 
@@ -754,7 +755,7 @@ test('Linux: a driver that cannot run here (a missing library) leaves nothing be
   assert.deepEqual(w.keeper.installStatus(), { rateLimit: false, retryAt: NOW + DAY }, 'the setup checklist says it failed and when it tries again, as on Windows');
 });
 
-test('Linux: updates once a day to a newer release, the old version goes; TASKDESK_CUA_UPDATE=0 keeps it', { skip: LINUX_ONLY_POSIX }, async () => {
+test('Linux: updates once a day to a newer release, the one before stays until the next update; TASKDESK_CUA_UPDATE=0 keeps it', { skip: LINUX_ONLY_POSIX }, async () => {
   const w = linuxWorld({ versions: { '0.72.0': null, '0.73.0': null } });
   w.publish(['0.72.0']);
   assert.deepEqual(await w.keeper.check(), { did: 'installed', version: '0.72.0' });
@@ -763,7 +764,8 @@ test('Linux: updates once a day to a newer release, the old version goes; TASKDE
   w.tick(DAY);
   assert.deepEqual(await w.keeper.check(), { did: 'updated', version: '0.73.0' });
   assert.equal(w.keeper.path(), path.join(w.root, '0.73.0', 'cua-driver'));
-  assert.deepEqual(fs.readdirSync(w.root).sort(), ['0.73.0', 'current'], 'the old version is gone');
+  assert.deepEqual(fs.readdirSync(w.root).sort(), ['0.72.0', '0.73.0', 'current'], 'a running 0.72.0 still finds the files beside it');
+  assert.equal(fs.readFileSync(path.join(w.root, 'current'), 'utf8'), '0.73.0/cua-driver', 'relative: it survives the folder\'s move to the new name');
 
   const off = linuxWorld({ versions: { '0.72.0': null, '0.73.0': null }, env: { TASKDESK_CUA_UPDATE: '0' } });
   off.publish(['0.72.0']);

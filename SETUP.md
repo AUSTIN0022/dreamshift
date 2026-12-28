@@ -208,7 +208,7 @@ no script of trycua runs). A driver you installed with trycua's own installer is
 asking" (Settings › Your computer), your agents get `cua_pc`: they use the apps on this PC in the background, never your
 mouse, keyboard focus or window order. `TASKDESK_CUA=0` turns it off, `TASKDESK_CUA_UPDATE=0` only the updates. The
 Linux app does the same after your yes to computer use, with the release's Linux tarball (checked against `SHA256SUMS`
-and GitHub's digests) into `~/.local/share/taskdesk/cua-driver`; a `cua-driver` you installed yourself (on the PATH or
+and GitHub's digests) into `~/.local/share/dreamshift/cua-driver`; a `cua-driver` you installed yourself (on the PATH or
 in `~/.local/bin`) is used instead and never touched. On a Wayland desktop Cua Driver sees and uses only apps that run
 under X11 (XWayland).
 
