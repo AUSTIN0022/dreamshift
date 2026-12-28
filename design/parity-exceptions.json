@@ -80,7 +80,7 @@
       "Use {sites}?"
     ],
     "decision": "Main interface review 2026-12-16, exc-phone-keys / approval.connector",
-    "review": "2026-12-28 (sealed sign-ins, one refresh per sign-in): the claim of a sealed connector sign-in now waits for another approval of the same sign-in and brings its current boxes, on the desktop app, iPhone and Android alike; the phones keep a held sign-in by the server's hold list; unlinked grants and which devices approve sealed credentials are unchanged."
+    "review": "2026-12-28 (#8514, one holder per sign-in): a claim takes a sealed sign-in over and the older approval's device is never asked to refresh again, on the desktop app, iPhone and Android alike; both phones ask remint-start before a later refresh; unlinked grants and which devices approve sealed credentials are unchanged."
   },
   "interface.approval.sms": {
     "on": [
