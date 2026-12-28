@@ -63,7 +63,7 @@ import { costOf, taskRows } from '../usagelog.ts';
 import { planOf } from '../../web/plan.ts';
 import { activity, byOf, refOf } from '../activity.ts';
 import { answerTeammate, heldFor, holdRequest } from '../teammatemsg.ts';
-import { addJob, checkCron, normalizeCron } from '../addjob.ts';
+import { addJob, checkCron, jobWithCron, normalizeCron } from '../addjob.ts';
 import { botDirOf } from '../../web/botdir.ts';
 import { botDataDirFor } from '../botdatadir.ts';
 import { aiLimitEqual, aiLimitText, backToBots, botFrom, botOf, botTitle, DEFAULT_BOT_FACE, fixedBotOf, fixedBotOwn, LEVELS, raisesBudget, standingBot, type Bot, type Level } from '../bots.ts';
@@ -1053,7 +1053,7 @@ function keptJobsBack(task: Task, now: number): Partial<Task> {
   const set = task.workflow?.jobs ?? [];
   const goalIds = new Set(metrics(task.bot).map((g) => g.id));
   const back = (task.undo?.jobs ?? [])
-    .filter((j) => !set.some((x) => (goalIds.has(j.id) ? x.id === j.id : !goalIds.has(x.id) && normalizeCron(x.cron) === normalizeCron(j.cron))))
+    .filter((j) => (goalIds.has(j.id) ? !set.some((x) => x.id === j.id) : !jobWithCron(task, j.cron)))
     .map((j) => (j.nextRunAt > now ? j : { ...j, nextRunAt: nextCron(j.cron, now, jobZone(task, j)) ?? j.nextRunAt }));
   return { ...(back.length ? { workflow: { jobs: [...set, ...back] } } : {}), undo: undoWith(task, { jobs: undefined }) };
 }
