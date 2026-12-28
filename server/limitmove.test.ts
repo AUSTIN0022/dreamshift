@@ -113,9 +113,9 @@ test('claude at its limit on this computer saves the reset time', async (t) => {
 test('claude at its limit on this computer: "Use for new chats" saves the reset time too (#7658)', async (t) => {
   signCodexOut(t);
   const id = atLimit(undefined, 'opus', { limitResetsAt: 1_900_000_000_000 });
+  t.after(() => done(id));
   resumeLimited({ provider: 'openrouter', model: 'vendor/test-model' }, true);
   assert.deepEqual(store.getTask(id)!.limitFrom, { provider: 'claude', model: 'opus', until: 1_900_000_000_000 });
-  await done(id);
 });
 
 test('no home: a pick outside a limit, a pay-per-use provider, a removed provider', async (t) => {

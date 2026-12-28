@@ -535,10 +535,11 @@ export function backOf(task: Task, from: Provider, to: Provider, until?: number)
   return first && first.provider !== to.id && !blocksReloginProvider(task, getProvider(first.provider)) ? first : null;
 }
 
-/** When a task that leaves `from` may go back to it (limitFrom.until), the one rule for every move (#7658): this
- *  computer's one Claude login has room again only after a time (wayUp), the one the caller knows, else the reset the
- *  limit told, else an hour. A wait for an expired or missing login is no usage limit: none, it does not go back by
- *  itself. Servers and other providers need no time: moveUp asks them. */
+/** When a task that leaves `from` may go back to it (limitFrom.until), the one rule for every move, automatic or by
+ *  hand (#7658): this computer's one Claude login has room again only after a time (wayUp), the one the caller knows
+ *  (kept as given), else the reset the limit told, else an hour. A wait for an expired or missing login is no usage
+ *  limit: none, it does not go back by itself. Servers and other providers need no time: wayUp and moveUp check
+ *  their room. */
 function returnAt(task: Task, from: Provider, until?: number): number | undefined {
   if (from.kind !== 'claude' || isServer()) return undefined;
   return until ?? (task.limitLogin || task.limitNoModel ? undefined : task.limitResetsAt ?? Date.now() + 3_600_000);
