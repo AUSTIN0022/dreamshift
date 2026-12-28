@@ -1607,11 +1607,12 @@ test('keyRefused: another provider refusing its key, not ordinary text or other 
 });
 
 test('removed provider: matched, never a bug report (#1369)', async () => {
-  const { REMOVED_PROVIDER } = await import('./runner.ts');
+  const { removedProvider } = await import('./runner.ts');
   const { notABug } = await import('./bugreport.ts');
-  const error = 'The provider "openrouter" of this task was removed. Pick another model: ⌘K → Change the model of this task.';
-  assert.ok(REMOVED_PROVIDER.test(error));
-  assert.ok(!REMOVED_PROVIDER.test('The place "x" of this task was removed. Pick another one: ⌘K → Run this chat on….'), 'a removed place is another case');
+  const error = 'The provider "openrouter" of this chat was removed. Pick another model: ⌘⇧M (⌘K → Model…).';
+  assert.ok(removedProvider(error));
+  assert.ok(removedProvider(error.replace('chat', 'task')), 'the wording of older chats');
+  assert.ok(!removedProvider('The place "x" of this chat was removed. Pick another one: ⌘K → Run this chat on….'), 'a removed place is another case');
   assert.ok(notABug(error));
   assert.ok(!notABug('The provider "openrouter" of this task failed with code 1.'), 'a real provider crash still reports');
 });

@@ -31,6 +31,7 @@ import { isThinking, toolItem } from '../web/toolitem.ts';
 import { engineStatus, exitCodeOf } from '../shared/items/chatitem.ts';
 import { jobNameFromPrompt } from '../shared/items/originsummary.ts';
 import { isOwnFlagNotice } from '../shared/items/hiddenrows.ts';
+import { NOTE_LINES, noteLine } from '../shared/items/noteitem.ts';
 import type { ItemStatus, Origin } from '../shared/contracts/chatitem.gen.ts';
 import { runningThought, thinkingEvent } from './thinking.ts';
 import { codexOneShotText } from './codexjudge.ts';
@@ -1723,8 +1724,9 @@ export function sessionOn(p: Provider, model: string, owner: Pick<Person, 'id'> 
   return owner ? ownerSession(p, model, owner.id) : null;
 }
 
-/** A turn whose task names a provider that no longer exists (removed in Settings): matched in settleTurn (#1369). */
-export const REMOVED_PROVIDER = /The provider "[^"]*" of this (?:task|chat) was removed\./;
+/** A turn that ended on providerOf's error: its task names a provider that no longer exists (removed in Settings).
+ *  The line of the note table (NOTE_LINES), so the chat's banner check and this one read the same sentence. */
+export const removedProvider = (error: string) => noteLine({ kind: 'error', text: error })?.key === NOTE_LINES.providerRemoved;
 
 /** A provider that is gone never falls back to Claude quietly. */
 function providerOf(task: Task): Provider {
@@ -6531,7 +6533,7 @@ async function settleTurn(taskId: string, run: Run) {
   // The task's provider was removed in Settings (providerOf): a setup state, not a Dreamshift bug (#1369). Plain
   // hint like a task without a model; the task waits (no error state, no retry, no report offer) until the person
   // picks another model, unless a close replacement exists (replaceRemoved).
-  if (outcome.error && REMOVED_PROVIDER.test(outcome.error)) {
+  if (outcome.error && removedProvider(outcome.error)) {
     setTries(taskId, 'crash', null);
     if (await replaceRemoved(taskId)) {
       if (turnSuperseded(taskId, run)) return;
