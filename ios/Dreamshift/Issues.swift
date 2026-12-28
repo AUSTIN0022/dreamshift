@@ -7,6 +7,14 @@ import SwiftUI
 /// people (`whoShown`); a tap opens the to-do, a swipe marks it done. What agents do (a task's own issue) never shows
 /// (`forPeople`). Same words and rules as web/issues.ts.
 enum IssueRules {
+    /// A new to-do's page closes only once the add went through (web `addThenClear`): a failed add keeps the page open
+    /// with the typed title, and its error shows there. True when it was added.
+    @MainActor static func addThenClose(_ add: () async -> Bool, close: () -> Void) async -> Bool {
+        guard await add() else { return false }
+        close()
+        return true
+    }
+
     static func previousFields(_ i: Issue, keys: Set<String>) -> [String: Any] {
         let values: [String: Any] = [
             "title": i.text, "notes": i.notes ?? "", "status": i.status, "priority": i.priority,
@@ -590,16 +598,16 @@ extension Store {
         }
     }
 
-    func addIssue(_ fields: [String: Any]) async -> Issue? {
-        guard let api else { return nil }
+    /// A new to-do; nil once it is added, else why not (the new to-do page shows it and stays open).
+    func addIssue(_ fields: [String: Any]) async -> String? {
+        guard let api else { return tr("Not connected") }
         do {
             let i = try await api.addIssue(fields)
             await loadIssues()
             issueUndo(tr("{key} added", ["key": i.key])) { try await $0.deleteIssue(i.id) }
-            return i
-        } catch {
-            notice = error.localizedDescription
             return nil
+        } catch {
+            return error.localizedDescription
         }
     }
 
@@ -1312,7 +1320,8 @@ struct IssueRow: View, Equatable {
 /// An issue's page (sheet), laid out like Linear's: the key, a large title, the notes, then the properties as chips
 /// (status, priority, who does it, due date, group, tags; each a menu; the simple style only who does it, due date and
 /// group, web/Issues.tsx) and the chat a done card's to-do came from. Save (top right) closes the page at once and saves
-/// behind it; a failed save shows as the app's notice.
+/// behind it; a failed save shows as the app's notice. Add (a new one) waits for the save: the page closes once it went
+/// through, a failed one keeps the page and the typed title with the error.
 /// `issue` nil: a new issue (left without group and labels, a small model files and labels it, like the web's quick add).
 struct IssueEditor: View {
     @EnvironmentObject var store: Store
@@ -1343,6 +1352,8 @@ struct IssueEditor: View {
     @State private var newName = ""
     @State private var day = Date()
     @State private var busy = false
+    /// Why a new to-do was not added (the page stays open with it).
+    @State private var addError: String?
     @FocusState private var titleFocus: Bool
     /// The simple style: no status, priority or tags (web/Issues.tsx).
     private var simple: Bool { store.todoSimple }
@@ -1360,6 +1371,7 @@ struct IssueEditor: View {
                         .font(.title2.weight(.semibold))
                         .foregroundStyle(Palette.ink)
                         .focused($titleFocus)
+                    if let addError { Text(addError).font(.footnote).foregroundStyle(Palette.danger) }
                     TextField(tr("Add notes…"), text: $notes, axis: .vertical)
                         .font(.body)
                         .foregroundStyle(Palette.inkMuted)
@@ -1400,6 +1412,7 @@ struct IssueEditor: View {
                 ToolbarItem(placement: .confirmationAction) {
                     Button(issue == nil ? tr("Add") : tr("Save")) { save() }
                         .fontWeight(.semibold)
+                        .busy(busy)
                         .disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || busy)
                 }
             }
@@ -1723,8 +1736,14 @@ struct IssueEditor: View {
             if due == nil { f.removeValue(forKey: "due") }
             // Like the web's quick add: without a group or labels a small model names, files and labels it.
             if group == nil && labels.isEmpty { f["tidy"] = true }
-            dismiss()
-            Task { _ = await store.addIssue(f) }
+            busy = true
+            addError = nil
+            Task {
+                var failed: String?
+                let added = await IssueRules.addThenClose({ failed = await store.addIssue(f); return failed == nil }, close: { dismiss() })
+                if !added { addError = failed }
+                busy = false
+            }
         }
     }
 }

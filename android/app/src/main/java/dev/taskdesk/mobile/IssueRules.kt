@@ -16,6 +16,14 @@ object IssueRules {
     /** The board's Done lane shows the issues done in the last 14 days, unless "Show older". */
     const val RECENT_MS = 14 * 86_400_000.0
 
+    /** A new to-do's page closes only once the add went through (web/issues.ts addThenClear): `error` is the add's
+     *  answer, null once added; a failed add keeps the page open with the typed title and its error. True when added. */
+    fun addThenClose(error: String?, close: () -> Unit): Boolean {
+        if (error != null) return false
+        close()
+        return true
+    }
+
     /** A new group's key from its name (web/issues.ts groupKeyFor, the "groupKeys" cases of web/issues.cases.json):
      *  initials of several words, else the first letters, a letter first, made unique against `taken` with a digit. */
     fun groupKeyFor(name: String, taken: List<String>): String {
