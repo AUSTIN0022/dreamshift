@@ -121,8 +121,8 @@ class ComposerLink(
     val putDraft: (String) -> Unit = {},
     /** The person is writing something in the reply box now: a card that comes in must not take the focus from it. */
     val typing: () -> Boolean = { false },
-    /** The trimmed text in the box, left in it. */
-    val peek: () -> String = { "" },
+    /** The trimmed text in the box, left in it (a form reads it to tell a value typed for a field from the message). */
+    val peek: () -> String,
 ) {
     /** Points the box at a form's field (`focus`: and gives it the keyboard). The text the box holds when the form first
      *  points it at a field is the person's own message (web/cardtarget.ts setCardTarget). */
