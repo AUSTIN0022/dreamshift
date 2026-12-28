@@ -983,7 +983,7 @@ const syncHash = (key: string | Buffer, source: string, field: string, value: st
   createHmac('sha256', key).update(`${source}\u0000${field}\u0000${value}`).digest('base64url');
 /** Before the server's own key (12.2026) the hashes were made with the connected vault's token: the first sync after
  *  the update still takes them as unchanged and writes new ones. Not read after this day (then remove it and its test). */
-export const SYNC_TOKEN_HASH_UNTIL = Date.parse('2027-06-30T00:00:00Z');
+const SYNC_TOKEN_HASH_UNTIL = Date.parse('2027-06-30T00:00:00Z');
 
 /** A card import whose number cleanCard refuses (a library/loyalty card, or only the last 4 digits) is kept as a note
  *  with its fields instead of being dropped. */

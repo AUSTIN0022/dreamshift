@@ -101,13 +101,8 @@ export function verifyBridgeToken(person: string | null | undefined, given: stri
 // A task's browser_mac connection names its task (`?task=`) with a signature only the service can make
 // (`&sig=`, HMAC with the service's own key, serverKey, that agents cannot read), so an agent cannot connect as another task
 // and use the tabs shared with that one.
-// Before serverKey (12.2026) the key was a file in the data folder: it moves over once, so the browser_mac connections
-// of running chats keep their signature. Not read any more after TASK_KEY_FILE_UNTIL (then remove this and the test).
-export const TASK_KEY_FILE_UNTIL = Date.parse('2027-06-30T00:00:00Z');
 let taskKey: Buffer | null = null;
-function taskSigKey(): Buffer {
-  return (taskKey ??= serverKey('chrome-bridge-task', Date.now() < TASK_KEY_FILE_UNTIL ? path.join(DATA_DIR, 'chrome-bridge-task.key') : undefined));
-}
+const taskSigKey = (): Buffer => (taskKey ??= serverKey('chrome-bridge-task'));
 
 /** The signature that binds a browser_mac connection to `taskId` of `person`. */
 export function bridgeTaskSig(person: string | null | undefined, taskId: string): string {

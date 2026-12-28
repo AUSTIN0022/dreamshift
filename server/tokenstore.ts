@@ -65,23 +65,24 @@ function readSecret(file: string): string | null {
 
 /** A key of this server's own (an HMAC key), made once and kept across restarts, updates and new tokens of what it
  *  signs or compares: `<TASKDESK_SECRETS_DIR>/keys/<name>.key`, 32 random bytes. The one place such a key is made
- *  (the Chrome bridge's task signatures, the hashes of "Keep in sync"). `before`: the file a key of this name was kept
- *  in before (raw bytes); while no key exists yet, it moves over once, so what it signed stays valid. */
-export function serverKey(name: string, before?: string): Buffer {
+ *  (the Chrome bridge's task signatures, the hashes of "Keep in sync"). Two processes that make it at once end up with
+ *  the same key: the first link wins, the other reads it. */
+export function serverKey(name: string): Buffer {
   if (!SAFE_ID.test(name)) throw new Error(`Bad key name "${name}".`);
   const file = path.join(secretsDir(), 'keys', `${name}.key`);
-  const have = readSecret(file);
-  if (have) return Buffer.from(have, 'base64url');
-  let old: Buffer | null = null;
-  try {
-    old = before ? fs.readFileSync(before) : null;
-  } catch {
-    // none
+  if (!fs.existsSync(file)) {
+    ensureDir(path.dirname(file));
+    const tmp = `${file}.${randomUUID().slice(0, 8)}.tmp`;
+    fs.writeFileSync(tmp, randomBytes(32).toString('base64url'), { mode: 0o600, flag: 'wx' });
+    try {
+      fs.linkSync(tmp, file);
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code !== 'EEXIST') throw e;
+    } finally {
+      fs.rmSync(tmp, { force: true });
+    }
   }
-  const key = old && old.length >= 32 ? old : randomBytes(32);
-  writeSecret(file, key.toString('base64url'));
-  if (old) fs.rmSync(before!, { force: true });
-  return key;
+  return Buffer.from(fs.readFileSync(file, 'utf8').trim(), 'base64url');
 }
 
 function removeSecret(file: string): boolean {

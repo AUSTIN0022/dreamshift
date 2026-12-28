@@ -338,6 +338,8 @@ test('keep in sync: a password changed in Dreamshift stays until that field chan
     assert.equal(pw.itemsOf(P, v.slug)[0].versions, 1);
     // Connected again with a new token (a new master password): what changed in Dreamshift stays (#7660).
     sl.putVault(P, { name: 'Connected', account: 'x', tier: 'free', token: `ops_${'D'.repeat(60)}` });
+    assert.equal(await sync(10), 'new-at-the-site');
+    assert.equal(pw.itemsOf(P, v.slug)[0].versions, 1);
     secrets.otp = 'JBSWY3DPEHPK3PXP';
     assert.equal(await sync(14), 'new-at-the-site');
     secrets.password = 'newer';

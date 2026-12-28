@@ -9,6 +9,7 @@ import { WebSocket, WebSocketServer } from 'ws';
 
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'td-chromebridge-test-'));
 process.env.TASKDESK_DATA = TMP;
+process.env.TASKDESK_SECRETS_DIR = path.join(TMP, 'secrets'); // also in the server-mode run (else /srv/taskdesk/secrets)
 
 const cb = await import('./chromebridge.ts');
 const { installChromeExtension } = await import('./macagent.ts');
@@ -222,17 +223,13 @@ test('bridge: agents see only their own and shared tabs; two clients of one task
 });
 
 test('task signature: binds a connection to one task of one person', () => {
-  // The key from before serverKey moves over (until TASK_KEY_FILE_UNTIL), so running chats keep their signature.
-  const old = Buffer.alloc(32, 7);
-  fs.writeFileSync(path.join(TMP, 'chrome-bridge-task.key'), old, { mode: 0o600 });
   const sig = cb.bridgeTaskSig('alice', 't1');
   assert.equal(cb.verifyBridgeTaskSig('alice', 't1', sig), true);
   assert.equal(cb.verifyBridgeTaskSig('alice', 't2', sig), false);
   assert.equal(cb.verifyBridgeTaskSig('bob', 't1', sig), false);
   assert.equal(cb.verifyBridgeTaskSig('alice', 't1', ''), false);
   assert.equal(cb.verifyBridgeTaskSig('alice', 't1', 'x'.repeat(64)), false);
-  const key = path.join(TMP, 'secrets', 'keys', 'chrome-bridge-task.key');
-  assert.deepEqual([fs.readFileSync(key, 'utf8'), fs.statSync(key).mode & 0o777, fs.existsSync(path.join(TMP, 'chrome-bridge-task.key'))], [old.toString('base64url'), 0o600, false]);
+  assert.equal(fs.statSync(path.join(TMP, 'secrets', 'keys', 'chrome-bridge-task.key')).mode & 0o777, 0o600);
 });
 
 test('installChromeExtension: writes 0700 dir and 0600 config.js, rejects extra files or bad URLs', () => {
