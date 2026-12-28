@@ -191,8 +191,9 @@ export type Task = {
    * pass, null (for good) after one that cannot or in the failed-turn wait, until a turn runs there again. */
   providerRetryAt?: Record<string, number | null> | null;
   /** The subscription (provider and model) the task ran on before it moved because of a usage limit: it goes back as
-   * soon as that subscription has room again (returnFromLimit in runner.ts). `until` is Claude's reset on a single-user
-   * computer. A model picked when the task is not at a limit clears it. */
+   * soon as that subscription has room again (returnFromLimit in runner.ts). `until` (only Claude on a single-user
+   * computer): the reset, a failed turn's cooldown, or an hour after the move (`returnAt` in runner.ts). A model
+   * picked when the task is not at a limit clears it. */
   limitFrom?: { provider: string; model: string; until?: number } | null;
   /** Automatic model routing (modelroute.ts): on while set. A model the person picks by hand clears it. */
   route?: Route | null;
