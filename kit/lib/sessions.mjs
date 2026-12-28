@@ -50,8 +50,14 @@ function codexContext(text) {
   return payload?.page_id === null && Object.values(payload).every(value => value === null)
 }
 
-/** A Claude Code user message without the reminders that Claude Code or its desktop app put before the person's words. */
-const withoutReminders = (text) => text.replace(/^(?:\s*<system-reminder>[\s\S]*?<\/system-reminder>)+/, '').trim()
+/** A user message without what the tools put before the person's words: Claude Code's and its desktop app's reminders,
+ *  the VS Code extension's notes on the open file or selected lines (Claude Code), and the list of open files before
+ *  `## My request for Codex:` (the Codex extension; Codex itself shows only what follows it, `strip_user_message_prefix`). */
+const typedWords = (text) =>
+  text
+    .replace(/^(?:\s*<(system-reminder|ide_opened_file|ide_selection)>[\s\S]*?<\/\1>)+/, '')
+    .replace(/^\s*# Context from my IDE setup:[\s\S]*?## My request for Codex:/, '')
+    .trim()
 
 /** A Claude Code user line that is not the person's own words (command output, notes on background tasks, side
  *  sessions and CI runs, reminders, interrupt notes). */
@@ -67,7 +73,7 @@ const MAX_HEAD = 32 * 1024 * 1024
 /** Whether an entry holds words the person wrote. */
 const hasWords = (e) => {
   const m = e?.type === 'user' && !e.isSidechain && !e.isMeta && !e.isCompactSummary ? e.message : e?.payload?.role === 'user' ? e.payload : null
-  const text = withoutReminders(textOf(m?.content))
+  const text = typedWords(textOf(m?.content))
   return !!text && !CLAUDE_NOISE.test(text) && !codexContext(text)
 }
 
@@ -152,7 +158,7 @@ export function readClaude(lines, id) {
     const at = Date.parse(e.timestamp ?? '') || 0
     if (at > last) last = at
     const said = textOf(e.message?.content).trim()
-    const text = e.type === 'user' ? withoutReminders(said) : said
+    const text = e.type === 'user' ? typedWords(said) : said
     if (!text) continue
     if (e.type === 'user' && CLAUDE_NOISE.test(text)) continue
     const role = e.type === 'user' ? 'user' : 'assistant'
@@ -233,7 +239,8 @@ export function readCodex(lines) {
     const p = e.payload
     if (e.type !== 'response_item' || p?.type !== 'message') continue
     if (p.role !== 'user' && p.role !== 'assistant') continue
-    const text = textOf(p.content).trim()
+    const said = textOf(p.content).trim()
+    const text = p.role === 'user' ? typedWords(said) : said
     if (!text || (p.role === 'user' && codexContext(text))) continue
     const prev = messages[messages.length - 1]
     if (p.role === 'assistant' && prev?.role === 'assistant') prev.text += `\n\n${text}`
