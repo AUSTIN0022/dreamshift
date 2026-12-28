@@ -398,6 +398,7 @@ test('computer offline: the task waits, later messages go along, it starts there
   agent.stopMacAgent();
   await until('offline', () => !mc.macConnected('ann'));
   const t = newTask();
+  const before = asked.length;
   await say(t.id, t.prompt);
   const w = store.getTask(t.id)!;
   assert.ok(w.placeWait, 'waiting for room');
@@ -414,6 +415,7 @@ test('computer offline: the task waits, later messages go along, it starts there
   await runner.retryPlaceWaits();
   await until('started on the computer', () => store.getTask(t.id)?.place === 'my-mac');
   assert.equal(store.getTask(t.id)?.placeWait ?? null, null);
+  assert.equal(asked.length, before + 2, 'the small model is asked once per request, not again at each retry');
   runner.stop(t.id);
 });
 

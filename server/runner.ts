@@ -117,7 +117,7 @@ import { cachedClaudeSubPct, limitIsAccountWide, limitStops, noteRateLimit } fro
 import { MAC, MIRROR, sendUploads, type Place, type PlaceSecrets, agentSocket, sq, fetchFiles, getPlace, isMacPlace, isRemote, prepareFolder, remoteCwd, remoteHome, remoteAgent, remoteSpawner, sshGate, sshRun, syncMemory, syncMirror } from './places.ts';
 import { serverLabel } from './servername.ts';
 import { MAC_PLACE, macAgentProblem, macCwd, macPlace, macSpawner, prepareMacFolder, sendUploadsToMac } from './macplace.ts';
-import { highMemoryPressure, MEMORY_WAIT, BROWSER_NEED, busyReason, decide, macRoom, placementDeps, serverNeed, startLoadSampler, waitText, type Decision as PlaceDecision } from './placement.ts';
+import { highMemoryPressure, MEMORY_WAIT, BROWSER_NEED, browserNeed, busyReason, decide, macRoom, placementDeps, serverNeed, startLoadSampler, waitText, type Decision as PlaceDecision } from './placement.ts';
 import { Codex, type ThreadEvent, type ThreadOptions } from '@openai/codex-sdk';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { SessionState, canSteer, claudeSessionEvents, steerDecision } from './sessionstate.ts';
@@ -879,7 +879,7 @@ export async function placeDecision(task: Task, text: string): Promise<PlaceDeci
   const waited = task.placeWait ? Date.now() - task.placeWait.since : 0;
   let d = decide(mode, busy, noRoom, need, waited);
   // Browser work, in any language: the small model is asked only when the turn would leave the server (#7062).
-  if (d.where !== 'server' && (await placementDeps.browser(task, text))) {
+  if (d.where !== 'server' && (await browserNeed(task, text))) {
     need = BROWSER_NEED;
     d = decide(mode, busy, noRoom, need, waited);
   }

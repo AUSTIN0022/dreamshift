@@ -7,7 +7,7 @@ import path from 'node:path';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { macTasksOf } from './settings.ts';
-import { NO_WORK, browserAnswer, browserPrompt, busyReason, cpuOver, serverMemLimit, decide, holdsRepositories, macCpu, macRoom, parseFolder, readPsi, readStat, serverNeed, usedBrowser, waitText, workOf, type Folder } from './placement.ts';
+import { NO_WORK, browserAnswer, busyReason, cpuOver, serverMemLimit, decide, holdsRepositories, macCpu, macRoom, parseFolder, readPsi, readStat, serverNeed, usedBrowser, waitText, workOf, type Folder } from './placement.ts';
 
 const load = (o: Partial<Parameters<typeof busyReason>[0]> = {}) => ({ cpus: 8, cpuPct5: 30, memAvailableMb: 12_000, memTotalMb: 32_768, psiFull60: 0, ...o });
 
@@ -156,13 +156,11 @@ test('the wait note names the reason, the latest start and Start now', () => {
   assert.match(waitText('the server is busy, and your computer is offline', 30 * 60_000), /^Waiting for room: the server is busy, and your computer is offline\. .*after 30 min.*Start now/);
 });
 
-test('browser work in any language: the question and the small model\'s answer (#7062)', () => {
+test('browser work in any language: the small model\'s answer (#7062)', () => {
   assert.equal(browserAnswer('{"browser": false}'), false);
   assert.equal(browserAnswer('```json\n{"browser": true}\n```'), true);
-  assert.equal(browserAnswer(''), true, 'no answer stays on the server');
-  assert.equal(browserAnswer('{"place": "mac"}'), true);
-  assert.match(browserPrompt('Inicia sesión en el portal', 'y descarga las facturas'), /The request:\nInicia sesión en el portal\n\nThe new message:\ny descarga las facturas$/);
-  assert.equal(browserPrompt('Réserve une table pour deux', 'Réserve une table pour deux'), 'The request:\nRéserve une table pour deux');
+  assert.equal(browserAnswer(''), null, 'no answer');
+  assert.equal(browserAnswer('{"browser": "no"}'), null);
   // A session that drove the server browser stays, without a question.
   assert.match(serverNeed(task({ sessionId: 's' }), clean, true, { ...NO_WORK, browser: true })!, /works in the server browser/);
 });

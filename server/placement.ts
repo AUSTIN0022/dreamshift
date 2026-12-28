@@ -120,10 +120,25 @@ Reply with JSON only: {"browser": true} or {"browser": false}`;
 /** The question for the small model: the chat's first prompt and the new message. */
 export const browserPrompt = (prompt: string, text: string) => `The request:\n${clip(prompt, 3000)}${text && text !== prompt ? `\n\nThe new message:\n${clip(text, 2000)}` : ''}`;
 
-/** The model's answer: true (stays on the server) unless it clearly says no browser; no answer stays too. */
-export function browserAnswer(out: string): boolean {
+/** The model's answer: true or false; null when it gave none (the placement then decides without it). */
+export function browserAnswer(out: string): boolean | null {
   const j = firstJsonObject(out, (o) => 'browser' in o);
-  return j?.browser !== false;
+  return typeof j?.browser === 'boolean' ? j.browser : null;
+}
+
+// The last answer per task, for the same request: a turn that waits for room is placed again every 20 s and asks once.
+const asked = new Map<string, { key: string; need: boolean | null }>();
+
+/** Whether this turn needs the server browser: the small model (`placementDeps.browser`), once per request. */
+export async function browserNeed(task: Task, text: string): Promise<boolean> {
+  const key = browserPrompt(task.prompt, text);
+  const hit = asked.get(task.id);
+  if (hit?.key === key) return hit.need === true;
+  const need = await placementDeps.browser(task, text);
+  asked.delete(task.id);
+  asked.set(task.id, { key, need });
+  if (asked.size > 500) asked.delete(asked.keys().next().value!);
+  return need === true;
 }
 
 const pending = (f: Folder) => f.changed > 0 || f.ahead > 0 || !f.upstream;
@@ -314,9 +329,10 @@ export const placementDeps = {
   work: (person: string | null, task: Pick<Task, 'cwd' | 'sessionId'>, folder: Folder, events: WorkEvent[]) => workOf(person, task, folder, events),
   /** The task's folder on the computer (cloned there when missing): a turn goes there only once this worked. */
   macFolder: (person: string | null, taskId: string, cwd: string, log: (text: string) => void) => prepareMacFolder(person, taskId, cwd, log),
-  /** Whether the turn needs the server browser (BROWSER_SYSTEM): the small model as the task's owner, at most 25 s. */
-  browser: (task: Task, text: string) =>
-    within(askSmall(BROWSER_SYSTEM, browserPrompt(task.prompt, text), task).then(browserAnswer), 25_000, true).catch(() => true),
+  /** Whether the turn needs the server browser (BROWSER_SYSTEM): the small model as the task's owner, at most 25 s;
+   *  null without an answer. */
+  browser: (task: Task, text: string): Promise<boolean | null> =>
+    within(askSmall(BROWSER_SYSTEM, browserPrompt(task.prompt, text), task).then(browserAnswer), 25_000, null).catch(() => null),
 };
 
 /** The line in the chat while a task waits. */
