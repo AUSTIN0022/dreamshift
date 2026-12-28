@@ -348,10 +348,12 @@ function sentOnce(item: ChatItem, slim: object): ChatItem {
 
 /** A plan step's input for the phone apps: whole JSON of at most 4000 characters (an input that is no JSON is cut as text). */
 function planArgs(input: unknown): string {
+  const text = String(input ?? '');
+  if (text.length <= 4000) return text;
   try {
-    return clipJson(JSON.parse(String(input)), 4000);
+    return clipJson(JSON.parse(text), 4000);
   } catch {
-    return cut(String(input ?? ''), 4000);
+    return cut(text, 4000);
   }
 }
 
