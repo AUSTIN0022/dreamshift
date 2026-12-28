@@ -337,7 +337,7 @@ export function stripQuoted(text) {
     out.push(lines[i])
   }
   // "Sent from my iPhone" at the end: the mail app's, not the person's (as the Email channel reads it).
-  return out.slice(0, sentFromAt(out)).join('\n').trim()
+  return out.slice(0, sentFromAt(out)).join('\n').replace(/\n{3,}/g, '\n\n').trim()
 }
 
 const SKIP = ['CATEGORY_PROMOTIONS', 'CATEGORY_SOCIAL'] // automatic mail

@@ -13,7 +13,7 @@ import dns from 'node:dns/promises';
 import { getPublicSuffix } from 'tldts';
 import { registrable } from './sitefilter.ts';
 import { internalAddress } from './netaddr.ts';
-import { attributionAt, earlierMailAt, ORIGINAL_MESSAGE, outlookHeadAt, sentFromAt, WHEN } from '../kit/lib/quotehead.mjs';
+import { attributionAt, earlierMailAt, ORIGINAL_MESSAGE, sentFromAt, WHEN } from '../kit/lib/quotehead.mjs';
 import { clip } from '../web/imagerefs.ts';
 import { isSignoff } from '../web/mailview.ts';
 import { ImapFlow, type MessageStructureObject } from 'imapflow';
@@ -153,7 +153,7 @@ const tidy = (lines: string[]) => lines.join('\n').replace(/\n{3,}/g, '\n\n').tr
  */
 function dropOwnQuote(rest: string[], sent: string[]): string[] {
   if (!sent.length) return rest;
-  const q = rest.findIndex((l, i) => isSeparator(l) || attributionAt(rest, i) > 0 || isQuote(l) || outlookHeadAt(rest, i));
+  const q = rest.findIndex((l, i) => isSeparator(l) || attributionAt(rest, i) > 0 || isQuote(l) || earlierMailAt(rest, i));
   if (q < 0) return rest;
   let i = q;
   while (i < rest.length) {

@@ -37,8 +37,8 @@ export function attributionAt(lines, i) {
   const l = lines[i] ?? ''
   const n = lines[i + 1] ?? ''
   if (/^\s*On .{4,200} wrote:\s*$/.test(l) || /^\s*Am .{4,200} schrieb .{0,200}:\s*$/.test(l)) return 1
-  if (/@/.test(`${l} ${n}`) && ((/^\s*On .{4,200}$/.test(l) && /^\s*[^\s>].{0,200}wrote:\s*$/.test(n))
-    || (/^\s*Am .{4,200}$/.test(l) && /^\s*[^\s>].{0,200}schrieb.{0,200}:\s*$/.test(n)))) return 2
+  if (/@/.test(`${l} ${n}`) && ((/^\s*On .{4,200}$/.test(l) && /^(?!\s*>).{0,200}\bwrote:\s*$/.test(n))
+    || (/^\s*Am .{4,200}$/.test(l) && /^(?!\s*>).{0,200}\bschrieb\b.{0,200}:\s*$/.test(n)))) return 2
   return quoteHeadAt(lines, i)
 }
 
