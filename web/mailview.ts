@@ -103,13 +103,14 @@ export const isSignoff = (line: string) => {
   return l.length <= 40 && (SIGNOFF.test(l) || signoffWithName(l));
 };
 
+// The full stop of every script (".", "!", "?", "。", "؟", "।", "։") and the trailing "…" (no Sentence_Terminal, but
+// "Ich melde mich…" ends a sentence too): one rule for a word's end and the line's end.
+const STOP = String.raw`\p{Sentence_Terminal}…`;
+const ENDS_SENTENCE = new RegExp(`[${STOP}]$`, "u");
+const LOWER_WORD = new RegExp(String.raw`^\p{Ll}[\p{Ll}'’-]+[,;:${STOP}]*$`, "u");
 /** Whether the line below a sign-off goes on with the message ("Could you send it by Friday?") and starts no signature:
  *  a name, title or company has hardly any lower-case words ("Jane Doe, Head of Sales"). "iPhone", "e:" and addresses
  *  are no words here, and a "> " line is a quote. */
-// The full stop of every script (".", "!", "?", "。", "؟", "।", "։", …): one rule for a word's end and the line's end.
-const STOP = String.raw`\p{Sentence_Terminal}`;
-const ENDS_SENTENCE = new RegExp(`${STOP}$`, "u");
-const LOWER_WORD = new RegExp(String.raw`^\p{Ll}[\p{Ll}'’-]+[,;:${STOP}]*$`, "u");
 export const isProse = (line: string) => {
   const l = line.trim();
   if (l.startsWith(">")) return false;
