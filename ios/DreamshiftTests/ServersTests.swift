@@ -74,4 +74,20 @@ final class ServersTests: XCTestCase {
         XCTAssertEqual(PushBadges.thread(sid: nil, taskId: "t-123"), all.none)
         XCTAssertEqual(PushBadges.thread(sid: "", taskId: "t-123"), all.none)
     }
+
+    /// A server's draft stays with it across a switch and goes when the server is removed (ServerFiles, as Android's).
+    func testServerDraftFollowsSwitchAndGoesOnRemove() {
+        let d = UserDefaults.standard, key = "draft.servers-test"
+        d.set("for A", forKey: key)
+        ServerFiles.stash("test:a")
+        ServerFiles.restore("test:b")
+        XCTAssertNil(d.string(forKey: key), "B never shows A's draft")
+        ServerFiles.stash("test:b")
+        ServerFiles.restore("test:a")
+        XCTAssertEqual(d.string(forKey: key), "for A")
+        ServerFiles.stash("test:a")
+        ServerFiles.drop("test:a")
+        ServerFiles.restore("test:a")
+        XCTAssertNil(d.string(forKey: key), "A added again starts empty")
+    }
 }

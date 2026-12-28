@@ -1,4 +1,6 @@
+import CryptoKit
 import Foundation
+import LocalAuthentication
 import Security
 
 /// One saved server of this phone (Settings › Environments › Connection › Your servers, the quick switch in the task list). `id` is the phone's
@@ -140,6 +142,100 @@ enum Servers {
         if let mesh { MeshNet.adoptLegacyKey(for: mesh) }
         save([p.entry(name: "")])
         d.set(p.id, forKey: currentKey)
+    }
+}
+
+/// What the app keeps per server on this iPhone, the same parts as Android's ServerFiles: reply drafts and quotes, card
+/// drafts, to-do and Bot folds, previews seen, the Mac guard's settings, Protected's item-vault and known-list files and
+/// its protected sign-ins (VaultKeychain). Only the current server's are in their usual place: a switch moves them into
+/// Application Support/servers/<hash> (the sign-ins into a Keychain service of that server) and brings the next server's
+/// back, so nothing of one server shows on another; removing a server deletes them. The chats and the list are not kept
+/// per server (they go at every switch: ChatCache, ListCache); outbox items and waiting password saves carry their
+/// server (`sid`) and go by it (Store.removeServer).
+enum ServerFiles {
+    static let keys: Set<String> = ["todoFoldedBuckets", "todoGroupBy", "botFoldedFolders", "botRunningOpen", "previewSeenSince", "macGuardLoginsKey", "macGuardWindow"]
+    static let prefixes = ["draft.", "quote.", "carddraft.", "botFolders:", "botOrder:", "previewSeen."]
+    static let files = ["item-vaults.json", "logins-known.json"]
+
+    private static var support: URL { FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0] }
+    private static var root: URL { support.appendingPathComponent("servers", isDirectory: true) }
+    private static func hash(_ id: String) -> String { String(SHA256.hash(data: Data(id.utf8)).map { String(format: "%02x", $0) }.joined().prefix(32)) }
+    private static func dir(_ id: String) -> URL { root.appendingPathComponent(hash(id), isDirectory: true) }
+    private static func vaultService(_ id: String) -> String { KeychainNames.vault + "." + hash(id) }
+    private static func mine(_ key: String) -> Bool { keys.contains(key) || prefixes.contains { key.hasPrefix($0) } }
+
+    /// The current server's state goes into its own folder (a switch away from it).
+    static func stash(_ id: String) {
+        let fm = FileManager.default, d = dir(id), defaults = UserDefaults.standard
+        try? fm.removeItem(at: d)
+        try? fm.createDirectory(at: d, withIntermediateDirectories: true)
+        var noBackup = URLResourceValues()
+        noBackup.isExcludedFromBackup = true
+        var folder = root
+        try? folder.setResourceValues(noBackup)
+        let kept = defaults.dictionaryRepresentation().filter { mine($0.key) }
+        if let data = try? PropertyListSerialization.data(fromPropertyList: kept, format: .binary, options: 0) { try? data.write(to: d.appendingPathComponent("defaults.plist")) }
+        for k in kept.keys { defaults.removeObject(forKey: k) }
+        for f in files { move(support.appendingPathComponent(f), to: d.appendingPathComponent(f)) }
+        renameVault(from: KeychainNames.vault, to: vaultService(id))
+    }
+
+    /// The server's state comes back (none kept: it starts empty).
+    static func restore(_ id: String) {
+        let d = dir(id), defaults = UserDefaults.standard
+        guard FileManager.default.fileExists(atPath: d.path) else { return }
+        if let data = try? Data(contentsOf: d.appendingPathComponent("defaults.plist")),
+           let kept = try? PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any] {
+            for (k, v) in kept { defaults.set(v, forKey: k) }
+        }
+        for f in files { move(d.appendingPathComponent(f), to: support.appendingPathComponent(f)) }
+        renameVault(from: vaultService(id), to: KeychainNames.vault)
+        try? FileManager.default.removeItem(at: d)
+    }
+
+    /// The app moves from `old` to `next` (Store.connect): the demo's state is not kept.
+    static func switched(from old: Pairing?, to next: Pairing) {
+        if let old { if old.isDemo { clearLive() } else { stash(old.id) } }
+        if !next.isDemo { restore(next.id) }
+    }
+
+    /// What the current server left in the usual places goes (the demo's, or the last server's).
+    static func clearLive() {
+        let defaults = UserDefaults.standard
+        for k in defaults.dictionaryRepresentation().keys where mine(k) { defaults.removeObject(forKey: k) }
+        for f in files { try? FileManager.default.removeItem(at: support.appendingPathComponent(f)) }
+        for name in KeychainNames.names(KeychainNames.vault) { deleteVault(name) }
+    }
+
+    /// A removed server's kept state.
+    static func drop(_ id: String) {
+        try? FileManager.default.removeItem(at: dir(id))
+        deleteVault(vaultService(id))
+    }
+
+    /// Every server's kept state (the last server went).
+    static func dropAll() {
+        for d in (try? FileManager.default.contentsOfDirectory(atPath: root.path)) ?? [] { deleteVault(KeychainNames.vault + "." + d) }
+        try? FileManager.default.removeItem(at: root)
+    }
+
+    private static func move(_ from: URL, to: URL) {
+        let fm = FileManager.default
+        guard fm.fileExists(atPath: from.path) else { return }
+        try? fm.removeItem(at: to)
+        try? fm.moveItem(at: from, to: to)
+    }
+
+    /// The protected sign-ins change only their service attribute (no secret is read, so no Face ID, as KeychainNames.migrate).
+    private static func renameVault(from: String, to: String) {
+        let ctx = LAContext()
+        ctx.interactionNotAllowed = true
+        let q: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: from, kSecUseAuthenticationContext as String: ctx]
+        SecItemUpdate(q as CFDictionary, [kSecAttrService as String: to] as CFDictionary)
+    }
+
+    private static func deleteVault(_ service: String) {
+        SecItemDelete([kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service] as CFDictionary)
     }
 }
 
