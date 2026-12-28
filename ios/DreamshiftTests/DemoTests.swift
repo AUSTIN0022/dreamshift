@@ -162,8 +162,10 @@ final class DemoTests: XCTestCase {
         let tag = try JSONDecoder().decode(IssueLabel.self, from: postData("/api/issues/labels", ["name": "Release  notes "]))
         XCTAssertEqual(tag.name, "Release notes")
         XCTAssertEqual(try JSONDecoder().decode(IssueLabel.self, from: postData("/api/issues/labels", ["name": "release notes"])), tag)
+        try post("/api/issues/labels", ["name": "Letters"])
         try post("/api/issues/labels", ["name": "letters", "was": "post"])
-        XCTAssertTrue(try issues().issues.first { $0.id == "i-CO-9" }?.labels.contains("letters") == true)
+        // Onto a tag there already: its own spelling, once.
+        XCTAssertEqual(try issues().issues.first { $0.id == "i-CO-9" }?.labels.filter { $0.lowercased() == "letters" }, ["Letters"])
         _ = try Demo.handle(path: "/api/issues/labels/in%20person", method: "DELETE", body: nil)
         XCTAssertTrue(try issues().issues.allSatisfy { !$0.labels.contains("in person") })
 

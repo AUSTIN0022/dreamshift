@@ -128,8 +128,10 @@ test('demo To-dos labels, groups, delete and restore follow the server', () => {
   const tag = post(s, '/api/issues/labels', { name: 'Release  notes ' }).body as { name: string; color: string };
   assert.equal(tag.name, 'Release notes');
   assert.deepEqual(post(s, '/api/issues/labels', { name: 'release notes' }).body, tag);
+  post(s, '/api/issues/labels', { name: 'Letters' });
   post(s, '/api/issues/labels', { name: 'letters', was: 'post' });
-  assert.ok(s.issues.find((i) => i.id === 'i-CO-9')!.labels.includes('letters'));
+  // Onto a tag there already: its own spelling, once.
+  assert.deepEqual(s.issues.find((i) => i.id === 'i-CO-9')!.labels.filter((l) => l.toLowerCase() === 'letters'), ['Letters']);
   handle(s, 'DELETE', '/api/issues/labels/in%20person', null, NOW);
   assert.ok(s.issues.every((i) => !i.labels.includes('in person')));
 

@@ -310,6 +310,13 @@ class IssueRulesTest {
             val max = if (c["kind"]!!.jsonPrimitive.content == "label") 30 else 40
             assertEquals(text, (c["name"] as? JsonPrimitive)?.takeIf { it.isString }?.content, IssueRules.cleanName(text, max))
         }
+        for ((k, valid) in root["groupKeyChecks"]!!.jsonObject["keys"]!!.jsonObject) assertEquals(k, valid.jsonPrimitive.boolean, IssueRules.isGroupKey(k))
+        val colors = root["nextColors"]!!.jsonObject
+        assertEquals(colors["colors"]!!.jsonArray.map { it.jsonPrimitive.content }, IssueRules.GROUP_COLORS)
+        for (c in colors["cases"]!!.jsonArray.map { it.jsonObject }) {
+            val used = c["used"]!!.jsonArray.map { it.jsonPrimitive.content }
+            assertEquals("${used.size}", c["color"]!!.jsonPrimitive.content, IssueRules.nextColor(used))
+        }
     }
 
     /** web/issues.cases.json `blockers`: waiting, ready and Won't do, the keys it waits for, loops and the picker's

@@ -175,8 +175,10 @@ class DemoTest {
         val tag = json.decodeFromString(IssueLabel.serializer(), Demo.handle("/api/issues/labels", "POST", """{"name":"Release  notes "}"""))
         assertEquals("Release notes", tag.name)
         assertEquals(tag, json.decodeFromString(IssueLabel.serializer(), Demo.handle("/api/issues/labels", "POST", """{"name":"release notes"}""")))
+        Demo.handle("/api/issues/labels", "POST", """{"name":"Letters"}""")
         Demo.handle("/api/issues/labels", "POST", """{"name":"letters","was":"post"}""")
-        assertTrue("letters" in issues().issues.first { it.id == "i-CO-9" }.labels)
+        // Onto a tag there already: its own spelling, once.
+        assertEquals(listOf("Letters"), issues().issues.first { it.id == "i-CO-9" }.labels.filter { it.equals("letters", true) })
         Demo.handle("/api/issues/labels/in%20person", "DELETE", null)
         assertTrue(issues().issues.none { "in person" in it.labels })
         // Groups: a key from the name, the same name again is the same group, edit/rename updates it, a removed group leaves its to-dos.

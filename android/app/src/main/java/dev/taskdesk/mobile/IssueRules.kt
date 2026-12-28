@@ -32,10 +32,20 @@ object IssueRules {
     /** A label's name (`max` 30, web/issues.ts cleanLabel) or a group's (40, web/todos.ts cleanGroupName): one line,
      *  spaces folded, trimmed, never half an emoji; null when nothing is left (the "cleanNames" cases). */
     fun cleanName(v: String?, max: Int): String? {
-        val s = v?.replace(Regex("\\s+"), " ")?.trim() ?: return null
+        val s = v?.replace(SPACES, " ")?.trim(' ') ?: return null
         val cut = if (s.length <= max) s else s.take(if (max > 0 && s[max - 1].isHighSurrogate()) max - 1 else max)
         return cut.ifEmpty { null }
     }
+
+    /** The spaces of JavaScript's `\s`, which the web's rule folds (Java's own `\s` is only ASCII). */
+    private val SPACES = Regex("[\\t\\n\\u000B\\f\\r \\u00A0\\u1680\\u2000-\\u200A\\u2028\\u2029\\u202F\\u205F\\u3000\\uFEFF]+")
+
+    /** A group's key as a person may type it (web/issues.ts isGroupKey): 1 to 6 capital letters or digits, a letter first. */
+    fun isGroupKey(k: String) = Regex("[A-Z][A-Z0-9]{0,5}").matches(k)
+
+    /** The colours a group or tag can have (web/todos.ts GROUP_COLORS), and a new one's: the first not in use (nextColor). */
+    val GROUP_COLORS = listOf("#2563eb", "#16a34a", "#d97706", "#9333ea", "#dc2626", "#0891b2", "#db2777", "#65a30d") // i18n-ignore: colours
+    fun nextColor(used: List<String>): String = GROUP_COLORS.firstOrNull { it !in used } ?: GROUP_COLORS[used.size % GROUP_COLORS.size]
 
     /** A status's name in the app's language. */
     fun name(status: String) = NAMES[status]?.let { tr(it) } ?: status.replaceFirstChar { it.uppercase() }

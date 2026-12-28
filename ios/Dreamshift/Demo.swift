@@ -7,8 +7,8 @@ import Foundation
 /// issues are web/demo.json (a resource of the app), the same file the web, the desktop app and Android's Demo.kt read;
 /// its `_about` says how the relative times work.
 enum Demo {
-    /// A group's key as the server takes it (server/issues.ts): 1 to 6 capital letters or digits, a letter first.
-    private static func isGroupKey(_ k: String) -> Bool { k.range(of: "^[A-Z][A-Z0-9]{0,5}$", options: .regularExpression) != nil }
+    /// A colour as the server takes it.
+    private static func isColor(_ c: String) -> Bool { c.range(of: "^#[0-9a-fA-F]{6}$", options: .regularExpression) != nil }
     static let host = "demo.taskdesk.invalid"
     static let pairing = Pairing(host: host, port: 5272, token: "demo")
     private typealias Obj = [String: Any]
@@ -483,31 +483,29 @@ enum Demo {
         if p.count >= 2, p[1] == "issues" {
             if p.count == 3, p[2] == "labels", method == "POST" {
                 guard let n = IssueRules.cleanName(b["name"] as? String, max: 30) else { throw Failure(code: 400, message: tr("A label needs a name.")) }
-                let wasName = (b["was"] as? String)?.lowercased()
-                let wasIdx = wasName.flatMap { w in s.issueLabels.firstIndex { ($0["name"] as? String)?.lowercased() == w } }
-                let sameIdx = s.issueLabels.firstIndex { ($0["name"] as? String)?.lowercased() == n.lowercased() }
-                let targetIdx: Int
-                if let si = sameIdx { targetIdx = si }
-                else if let wi = wasIdx { targetIdx = wi }
-                else {
-                    s.issueLabels.append(["name": n, "color": "#9f7aea"]) // i18n-ignore
-                    targetIdx = s.issueLabels.count - 1
-                }
+                // The server's rule (server/issues.ts setLabel): a rename onto a label there already merges into that one,
+                // with its own spelling, and a to-do keeps it once.
+                func same(_ a: Any?, _ c: String) -> Bool { (a as? String)?.lowercased() == c.lowercased() }
+                let wasIdx = (b["was"] as? String).flatMap { w in s.issueLabels.firstIndex { same($0["name"], w) } }
+                var idx = s.issueLabels.firstIndex { same($0["name"], n) } ?? wasIdx
                 if let wi = wasIdx, let old = s.issueLabels[wi]["name"] as? String, old != n {
-                    for idx in s.issues.indices {
-                        if let labels = s.issues[idx]["labels"] as? [String] {
-                            s.issues[idx]["labels"] = labels.map { $0 == old ? n : $0 }
-                        }
+                    let next = idx.flatMap { $0 != wi ? s.issueLabels[$0]["name"] as? String : nil } ?? n
+                    for k in s.issues.indices {
+                        guard let labels = s.issues[k]["labels"] as? [String], labels.contains(where: { same($0, old) }) else { continue }
+                        var seen = Set<String>()
+                        s.issues[k]["labels"] = labels.map { same($0, old) || same($0, next) ? next : $0 }.filter { seen.insert($0).inserted }
                     }
-                    if targetIdx == wi {
-                        s.issueLabels[wi]["name"] = n
-                    } else {
+                    if idx == wi { s.issueLabels[wi]["name"] = n } else {
                         s.issueLabels.remove(at: wi)
+                        idx = s.issueLabels.firstIndex { same($0["name"], next) }
                     }
                 }
-                let idx = s.issueLabels.firstIndex { ($0["name"] as? String)?.lowercased() == n.lowercased() } ?? targetIdx
-                if let c = b["color"] as? String { s.issueLabels[idx]["color"] = c }
-                return encode(s.issueLabels[idx])
+                if idx == nil {
+                    s.issueLabels.append(["name": n, "color": IssueRules.nextColor(s.issueLabels.compactMap { $0["color"] as? String })])
+                    idx = s.issueLabels.count - 1
+                }
+                if let c = b["color"] as? String, Self.isColor(c) { s.issueLabels[idx!]["color"] = c.lowercased() }
+                return encode(s.issueLabels[idx!])
             }
             if p.count == 4, p[2] == "labels", method == "DELETE" {
                 let name = (p[3].removingPercentEncoding ?? p[3]).lowercased()
@@ -525,25 +523,34 @@ enum Demo {
                 // The server's rule (server/issues.ts addGroupTo): a typed key when it is free and valid, else one from the name.
                 let taken = s.issueGroups.compactMap { $0["key"] as? String }
                 let typed = (b["key"] as? String)?.uppercased() ?? ""
-                let key = isGroupKey(typed) && !taken.contains(typed) ? typed : IssueRules.groupKeyFor(n, taken: taken)
+                let key = IssueRules.isGroupKey(typed) && !taken.contains(typed) ? typed : IssueRules.groupKeyFor(n, taken: taken)
+                let color = (b["color"] as? String).flatMap { Self.isColor($0) ? $0.lowercased() : nil } ?? IssueRules.nextColor(s.issueGroups.compactMap { $0["color"] as? String })
                 s.n += 1
-                let g: Obj = ["id": "ig\(s.n)", "name": n, "color": (b["color"] as? String) ?? "#9f7aea", "key": key, "owner": "demo", "shared": (b["shared"] as? Bool) ?? true] // i18n-ignore
+                let g: Obj = ["id": "ig\(s.n)", "name": n, "color": color, "key": key, "owner": "demo", "shared": (b["shared"] as? Bool) ?? true] // i18n-ignore
                 s.issueGroups.append(g)
                 return encode(g)
             }
             if p.count == 4, p[2] == "groups", method == "POST" {
                 guard let gi = s.issueGroups.firstIndex(where: { $0["id"] as? String == p[3] }) else { throw Failure(code: 404, message: tr("Not in the demo")) }
+                // The server's answers (server/issues.ts updateGroup), also when it refuses.
                 if b["name"] != nil {
-                    if let n = IssueRules.cleanName(b["name"] as? String, max: 40), !s.issueGroups.enumerated().contains(where: { $0.offset != gi && ($0.element["name"] as? String)?.lowercased() == n.lowercased() }) {
-                        s.issueGroups[gi]["name"] = n
+                    guard let n = IssueRules.cleanName(b["name"] as? String, max: 40) else { throw Failure(code: 400, message: tr("A group needs a name.")) }
+                    if s.issueGroups.enumerated().contains(where: { $0.offset != gi && ($0.element["name"] as? String)?.lowercased() == n.lowercased() }) {
+                        throw Failure(code: 400, message: tr("There is a group \"{name}\" already.", ["name": n]))
                     }
+                    s.issueGroups[gi]["name"] = n
                 }
-                if let c = b["color"] as? String { s.issueGroups[gi]["color"] = c }
+                if let c = b["color"] as? String, Self.isColor(c) { s.issueGroups[gi]["color"] = c.lowercased() }
                 if let sh = b["shared"] as? Bool { s.issueGroups[gi]["shared"] = sh }
                 if let rawK = b["key"] as? String {
                     let k = rawK.trimmingCharacters(in: .whitespaces).uppercased()
-                    if isGroupKey(k), k != s.issueGroups[gi]["key"] as? String, !s.issueGroups.contains(where: { $0["key"] as? String == k }) {
-                        let gid = s.issueGroups[gi]["id"] as? String
+                    let gid = s.issueGroups[gi]["id"] as? String
+                    if k != s.issueGroups[gi]["key"] as? String {
+                        guard IssueRules.isGroupKey(k) else { throw Failure(code: 400, message: tr("A key is 1 to 6 capital letters or digits, starting with a letter (e.g. TD).")) }
+                        if s.issueGroups.enumerated().contains(where: { $0.offset != gi && $0.element["key"] as? String == k })
+                            || s.issues.contains(where: { $0["group"] as? String != gid && ($0["key"] as? String ?? "").hasPrefix(k + "-") }) {
+                            throw Failure(code: 400, message: tr("The key {key} is taken.", ["key": k]))
+                        }
                         for idx in s.issues.indices where s.issues[idx]["group"] as? String == gid {
                             if let oldKey = s.issues[idx]["key"] as? String, let num = oldKey.split(separator: "-").last {
                                 s.issues[idx]["key"] = "\(k)-\(num)"
@@ -604,7 +611,7 @@ enum Demo {
         if p.count >= 2, p[1] == "todos" {
             let id = p.count > 2 ? p[2] : nil
             if method == "DELETE" { s.todos.removeAll { $0["id"] as? String == id } }
-            else if id == "groups" { return encode(["id": "g\(s.n + 1)", "name": b["name"] ?? "Group", "color": "#6b46c1"]) } // i18n-ignore: demo data
+            else if id == "groups" { return encode(["id": "g\(s.n + 1)", "name": IssueRules.cleanName(b["name"] as? String, max: 40) ?? "Group", "color": "#6b46c1"]) } // i18n-ignore: demo data
             else if id == nil { s.n += 1; var t: Obj = ["id": "o\(s.n)", "at": now]; t.merge(b) { _, x in x }; s.todos.append(t) }
             else if let i = s.todos.firstIndex(where: { $0["id"] as? String == id }) { s.todos[i].merge(b) { _, x in x } }
             return ok

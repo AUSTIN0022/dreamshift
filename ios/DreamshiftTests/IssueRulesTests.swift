@@ -183,6 +183,15 @@ final class IssueRulesTests: XCTestCase {
             let text = c["text"] as! String
             XCTAssertEqual(IssueRules.cleanName(text, max: c["kind"] as? String == "label" ? 30 : 40), c["name"] as? String, text)
         }
+        for (k, valid) in try XCTUnwrap((root["groupKeyChecks"] as? [String: Any])?["keys"] as? [String: Bool]) {
+            XCTAssertEqual(IssueRules.isGroupKey(k), valid, k)
+        }
+        let colors = try XCTUnwrap(root["nextColors"] as? [String: Any])
+        XCTAssertEqual(IssueRules.groupColors, colors["colors"] as? [String])
+        for c in try XCTUnwrap(colors["cases"] as? [[String: Any]]) {
+            let used = c["used"] as! [String]
+            XCTAssertEqual(IssueRules.nextColor(used), c["color"] as? String, "\(used.count)")
+        }
     }
 
     /// web/issues.cases.json `blockers`: waiting, ready and Won't do, the keys it waits for, loops and the picker's
