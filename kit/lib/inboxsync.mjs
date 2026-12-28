@@ -859,8 +859,9 @@ const PEOPLE_ASK = 300
 
 /** The workspace's people by id: name (Slack's display name first, as Slack shows it), full name, avatar (a public
  *  address), bot. One cache file per workspace for the Inbox sync and the Slack view; an entry is asked again after a
- *  day and keeps its old name meanwhile. A lookup that fails is not stored; one Slack refuses for the whole key (a
- *  rate limit, a missing scope) ends the asking for this read. */
+ *  day and keeps its old name meanwhile. A failed lookup never stores an id as a name: a person Slack does not show
+ *  (user_not_found) waits a day, one Slack refuses for the whole key (a rate limit, a missing scope) ends the asking for
+ *  this read. */
 export async function slackPeople(fetcher, token, team, ids, now = Date.now()) {
   const t = String(team).replace(/[^\w-]/g, '')
   const file = path.join(CACHE, `slack-people-${t}.json`)
@@ -875,6 +876,9 @@ export async function slackPeople(fetcher, token, team, ids, now = Date.now()) {
       changed = true
     } catch (e) {
       if (!/user_not_found|user_not_visible/.test(e.message)) break
+      // Gone or hidden: not asked again for a day, so it never takes the turn of the others.
+      cache[id] = { at: now }
+      changed = true
     }
   }
   if (changed) {
@@ -882,7 +886,7 @@ export async function slackPeople(fetcher, token, team, ids, now = Date.now()) {
     writeJson(file, cache)
   }
   const out = {}
-  for (const id of ids) if (cache[id]) out[id] = { name: cache[id].name, ...(cache[id].full && cache[id].full !== cache[id].name ? { full: cache[id].full } : {}), ...(cache[id].avatar ? { avatar: cache[id].avatar } : {}), ...(cache[id].bot ? { bot: true } : {}) }
+  for (const id of ids) if (cache[id]?.name) out[id] = { name: cache[id].name, ...(cache[id].full && cache[id].full !== cache[id].name ? { full: cache[id].full } : {}), ...(cache[id].avatar ? { avatar: cache[id].avatar } : {}), ...(cache[id].bot ? { bot: true } : {}) }
   return out
 }
 

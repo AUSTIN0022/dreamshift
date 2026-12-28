@@ -1652,4 +1652,10 @@ test('slackPeople: a refused lookup is not stored and ends the asking; a day lat
   assert.equal(asked, 0)
   assert.deepEqual(await s.slackPeople(fetcher, 'xoxp-1', 'TLIMIT', ['U9'], 1000 + 86_400_000), { U9: { name: 'ana', full: 'Ana Diaz' } })
   assert.equal(asked, 1)
+  // A person Slack does not show waits a day and never takes the others' turn.
+  asked = 0
+  const gone = async (url) => (asked++, new Response(JSON.stringify(String(url).includes('UGONE') ? { ok: false, error: 'user_not_found' } : { ok: true, user: { name: 'bo' } })))
+  assert.deepEqual(await s.slackPeople(gone, 'xoxp-1', 'TLIMIT', ['UGONE', 'U7'], 5000), { U7: { name: 'bo' } })
+  assert.deepEqual(await s.slackPeople(gone, 'xoxp-1', 'TLIMIT', ['UGONE', 'U7'], 6000), { U7: { name: 'bo' } })
+  assert.equal(asked, 2)
 })
