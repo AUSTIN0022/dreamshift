@@ -254,12 +254,13 @@ export async function portAnswers(port: number, timeout = 1000): Promise<boolean
   return (await at('127.0.0.1')) || (await at('::1'));
 }
 
-// Which ports belong to a dev server already: one still being started (claimed here until it answers, fails or its
-// wait is over: while it boots, nothing answers there yet) and running ones saved with their port.
+// Which ports belong to a dev server already: one still being started (claimed here until put(entry) or its failure;
+// a shared server waits for taskdesk-as in between) and running ones saved with their port (while one boots, nothing
+// answers there yet).
 const claimedPorts = new Set<number>();
 
-/** Claims `port` for `unit` unless it belongs to another dev server already (saved ones count only with `saved`, i.e.
- *  autoPort: a fixed port is checked by what answers there). The in-memory check and the claim run without yielding in
+/** Claims `port` for `unit` unless it belongs to another dev server already (running saved ones always count, also for
+ *  a fixed port: while one boots, nothing answers there yet). The in-memory check and the claim run without yielding in
  *  between, so two starts never both get the port. */
 async function claimPort(port: number, unit: string, saved: boolean): Promise<boolean> {
   if (saved) for (const e of load()) if (e.port === port && e.unit !== unit && (await running(e))) return false;
@@ -402,12 +403,13 @@ export async function startDevServer(task: Task, name: string, waitMs = 45_000):
     for (const o of others) if (await running(o)) activeCount++;
     if (activeCount >= MAX_TASK_SERVERS) throw new DevError(429, `This chat already has ${MAX_TASK_SERVERS} running dev servers. Stop one first.`);
     let port = c.port;
-    if (port && !(await reservePort(port, unit, c.autoPort))) {
+    if (port && !(await reservePort(port, unit, true))) {
       if (!c.autoPort) return { ok: false, name, url: null, port, error: `Port ${port} is already in use by another process or a dev server that is starting. Stop it, or set "autoPort": true.` };
       const p = await reserveNextPort(port + 1, unit);
       if (!p) return { ok: false, name, url: null, port, error: `No free port after ${port}.` };
       port = p;
     }
+    let entry: DevEntry;
     try {
       let shared: string | null = null;
       try {
@@ -419,7 +421,7 @@ export async function startDevServer(task: Task, name: string, waitMs = 45_000):
       // A server's own expose command (TASKDESK_PREVIEW_COMMAND), when it names one; none by default.
       const expose = (isServer() && port && previewCommand()) || undefined;
       const script = devScript(c, port, { expose, root: launch.root });
-      const entry: DevEntry = { taskId: task.id, name, unit, port, url, root: launch.root, startedAt: Date.now() };
+      entry = { taskId: task.id, name, unit, port, url, root: launch.root, startedAt: Date.now() };
       if (owner) {
         const code = await new Promise<number | null>((resolve) => {
           let err = '';
@@ -454,18 +456,19 @@ export async function startDevServer(task: Task, name: string, waitMs = 45_000):
         entry.pid = child.pid;
       }
       put(entry);
-      if (!port) return { ok: true, name, url, port: null };
-      const until = Date.now() + waitMs;
-      while (Date.now() < until) {
-        if (await portAnswers(port)) return { ok: true, name, url, port };
-        if (!(await running(entry))) break;
-        await new Promise((r) => setTimeout(r, 500));
-      }
-      const alive = await running(entry);
-      return { ok: false, name, url, port, error: alive ? `The server started but nothing answers on port ${port} yet.` : 'The server stopped right after it started.', log: await logsOf(entry, 40) };
     } finally {
       if (port) releasePort(port);
     }
+    const { url } = entry;
+    if (!port) return { ok: true, name, url, port: null };
+    const until = Date.now() + waitMs;
+    while (Date.now() < until) {
+      if (await portAnswers(port)) return { ok: true, name, url, port };
+      if (!(await running(entry))) break;
+      await new Promise((r) => setTimeout(r, 500));
+    }
+    const alive = await running(entry);
+    return { ok: false, name, url, port, error: alive ? `The server started but nothing answers on port ${port} yet.` : 'The server stopped right after it started.', log: await logsOf(entry, 40) };
   });
 }
 
