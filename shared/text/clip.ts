@@ -16,3 +16,14 @@ export const clipEnd = (text: string, max: number) => text.slice(-max).replace(/
 export function clipDots(text: string, max: number): string {
   return text.length <= max ? text : `${clip(text, max - 1)}…`;
 }
+
+/** `value` as JSON (indented by 2) of at most `max` characters that still parses: the strings inside are cut with
+ *  clipDots, never the JSON text (a cut text is no JSON, and its reader then guesses from the first fields, #7736).
+ *  Longer than `max` only when the keys and short values alone are. Tool inputs of every engine are stored with it. */
+export function clipJson(value: unknown, max: number): string {
+  let text = JSON.stringify(value, null, 2) ?? '';
+  const cut = (v: unknown, n: number): unknown =>
+    typeof v === 'string' ? clipDots(v, n) : Array.isArray(v) ? v.map((x) => cut(x, n)) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, cut(x, n)])) : v;
+  for (let n = max; text.length > max && n >= 8; n = Math.floor(n / 2)) text = JSON.stringify(cut(value, n), null, 2);
+  return text;
+}

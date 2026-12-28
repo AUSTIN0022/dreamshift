@@ -5,6 +5,7 @@ import { engineStatus, toItem } from '../../../shared/items/chatitem.ts';
 import { isOwnFlagNotice } from '../../../shared/items/hiddenrows.ts';
 import { clip, clipEnd } from '../../../web/imagerefs.ts';
 import { AppServerMapper, type CodexTurnEvent } from '../../codexturn.ts';
+import { clipJson } from '../../../shared/text/clip.ts';
 import {
   buildReasoningItem,
   extractToolResultText,
@@ -140,7 +141,7 @@ export const codexAdapter: EngineAdapter<CodexNativeEvent> = {
             kind: 'tool',
             name: 'Bash',
             summary: item.command.split('\n')[0].slice(0, 160),
-            input: JSON.stringify({ command: item.command }, null, 2).slice(0, 4000),
+            input: clipJson({ command: item.command }, 4000),
             // The kept tail never starts on the second half of an emoji.
             ...(done ? { result: clipEnd(item.aggregated_output, 4000), isError: failed } : {}),
             status,
@@ -161,7 +162,7 @@ export const codexAdapter: EngineAdapter<CodexNativeEvent> = {
             kind: 'tool',
             name: 'Edit',
             summary: item.changes.map((c) => `${c.kind} ${c.path}`).join(', ').slice(0, 160),
-            input: JSON.stringify(item.changes, null, 2).slice(0, 4000),
+            input: clipJson(item.changes, 4000),
             file: item.changes[0]?.path,
             ...stats,
             isError: failed,
@@ -183,7 +184,7 @@ export const codexAdapter: EngineAdapter<CodexNativeEvent> = {
             kind: 'tool',
             name: `mcp__${item.server}__${item.tool}`,
             summary: summarizeToolInput(item.tool, input),
-            input: JSON.stringify(input, null, 2).slice(0, 4000),
+            input: clipJson(input, 4000),
             ...(done ? { result: item.error?.message ?? clip(extractToolResultText(item.result?.content), 4000), isError: failed } : {}),
             status,
           });
@@ -214,7 +215,7 @@ export const codexAdapter: EngineAdapter<CodexNativeEvent> = {
             kind: 'tool',
             name: 'TodoWrite',
             summary: `${item.items.filter((t) => t.completed).length}/${item.items.length} done`,
-            input: JSON.stringify({ todos: item.items.map((t) => ({ content: t.text, status: t.completed ? 'completed' : 'pending' })) }, null, 2).slice(0, 20000),
+            input: clipJson({ todos: item.items.map((t) => ({ content: t.text, status: t.completed ? 'completed' : 'pending' })) }, 20000),
             status: done ? 'completed' : 'running',
           });
           if (chatItem) emitUpsert(out, chatItem);
