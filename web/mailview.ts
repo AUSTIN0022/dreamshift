@@ -61,6 +61,12 @@ export function firstName(a: Addr): string {
   return local ? local[0].toUpperCase() + local.slice(1) : a.email;
 }
 
+/** The first name of a message's sender ("Ana López <ana@example.com>": "Ana"), or "" without one. */
+export const senderName = (from: string | undefined) => {
+  const a = parseAddrs(from)[0];
+  return a ? firstName(a) : "";
+};
+
 /** "Reiner, Stefanie & Me": the recipients of a message by first name, the person last as `meWord`. */
 export function recipientsLine(to: string | undefined, cc: string | undefined, me: string[], meWord: string): string {
   const mine = new Set(me.map((x) => x.toLowerCase()).filter(Boolean));
@@ -89,32 +95,35 @@ const SIGNOFF =
 
 const NAME = /^\p{Lu}[\p{L}.'-]*( \p{Lu}[\p{L}.'-]*)?$/u;
 // "Gruß Reiner", "Viele Grüße, Jakob", "Saludos, Ana", "Mit freundlichen Gruessen Jakob Muster": a sign-off (`SIGNOFF`)
-// with the name on the same line. Without a comma before the name the sign-off is one word or ends in a capital: "All
-// the best Christmas Markets" is a sentence.
+// with the name on the same line. Without a comma before the name the sign-off has at most two words or ends in a
+// capital: "All the best Christmas Markets" is a sentence.
 const signoffWithName = (l: string) => {
   const words = l.split(" ");
   for (const n of [1, 2]) {
     const head = words.slice(0, -n);
     const comma = /,$/.test(head.at(-1) ?? "");
-    if (words.length > n && SIGNOFF.test(head.join(" ")) && NAME.test(words.slice(-n).join(" ")) && (comma || head.length === 1 || /^\p{Lu}/u.test(head.at(-1) ?? ""))) return true;
+    if (words.length > n && SIGNOFF.test(head.join(" ")) && NAME.test(words.slice(-n).join(" ")) && (comma || head.length <= 2 || /^\p{Lu}/u.test(head.at(-1) ?? ""))) return true;
   }
   return false;
 };
 /** Whether one line is a sign-off ("Viele Grüße", "Best,", "Cheers", "Best, Jane Doe"). */
-export const isSignoff = (line: string) => {
+const isSignoff = (line: string) => {
   const l = line.trim().replace(/\s+/g, " ");
   return l.length <= 40 && (SIGNOFF.test(l) || signoffWithName(l));
 };
 /**
  * Whether `lines[i]` is a sign-off: one by its words (`isSignoff`), or in any language by its shape, a closing of up to
- * three words that ends with a comma, right above a name ("Un cordial saludo," / "Ana López", "Bien à vous," /
- * "Marie", "Met vriendelijke groet," / "Jan"). The Inbox (`trimText`) and the Email channel (`commandOf`) read it.
+ * three words that starts with a capital and ends with a comma, right above the sender's name (`sender`, their first
+ * name: "Un cordial saludo," / "Ana López", "Met vriendelijke groet," / "Jan"). Only the sender's name: "Attendees," above
+ * a list of names, or "Head of Sales," inside a signature, is no sign-off. The Inbox (`trimText`, the HTML view) and the
+ * Email channel (`commandOf`) read it.
  */
-export const signoffAt = (lines: string[], i: number) => {
+export const signoffAt = (lines: string[], i: number, sender = "") => {
   const l = (lines[i] ?? "").trim().replace(/\s+/g, " ");
   if (isSignoff(l)) return true;
-  const name = lines.slice(i + 1).find((x) => x.trim())?.trim() ?? "";
-  return l.length <= 40 && /^\p{L}/u.test(l) && /,$/.test(l) && l.split(" ").length <= 3 && NAME.test(name);
+  if (sender.length < 2 || l.length > 40 || !/^\p{Lu}/u.test(l) || !/,$/.test(l) || l.split(" ").length > 3) return false;
+  const name = lines.slice(i + 1, i + 3).find((x) => x.trim())?.trim().toLowerCase() ?? "";
+  return name.startsWith(sender.toLowerCase()) && !/^\p{L}/u.test(name.slice(sender.length));
 };
 
 /** Whether the line below a sign-off goes on with the message ("Could you send it by Friday?") and starts no signature:
@@ -131,7 +140,7 @@ export const isProse = (line: string) => {
 
 /** A plain-text mail as Superhuman shows it: the body up to the sign-off (or the "-- " signature line), the rest
  *  (signature, footer) behind "···". Lines like `[cid:image007.png@…]` (an inline image the text cannot show) go. */
-export function trimText(text: string): { body: string; rest: string } {
+export function trimText(text: string, sender = ""): { body: string; rest: string } {
   const lines = String(text ?? "")
     .split(/\r?\n/)
     .filter((l) => !/^\s*\[cid:[^\]]*\]\s*$/.test(l));
@@ -143,7 +152,7 @@ export function trimText(text: string): { body: string; rest: string } {
     // The last sign-off with some text before it and a short tail after it (a sign-off in the middle is not the end:
     // "Thanks!" and then the question).
     for (let i = lines.length - 1; i > 0; i--) {
-      if (!signoffAt(lines, i)) continue;
+      if (!signoffAt(lines, i, sender)) continue;
       const before = content(lines.slice(0, i));
       const after = lines.slice(i + 1).filter((l) => l.trim());
       if (before.length >= 2 && after.length && after.length <= 25 && !isProse(after[0])) cut = i + 1;

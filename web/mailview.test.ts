@@ -118,11 +118,13 @@ test("plain-text mail folds more sign-offs with the name on the same line", () =
 });
 
 test("a sign-off in any language by its shape, and with the name on the same line by the one list (#7403)", () => {
-  // A short closing with a comma, right above a name.
-  for (const signoff of ["Un cordial saludo,", "Un abrazo,", "Bien à vous,", "Met vriendelijke groet,"]) assert.equal(trimText(`Hola Max:\n\nTe mando el archivo.\n\n${signoff}\nAna López\nEjemplo S.A.`).rest, "Ana López\nEjemplo S.A.", signoff);
-  for (const signoff of ["Saludos, Ana", "Atentamente, Ana López", "Cordialement, Marie"]) assert.equal(trimText(`Hola Max:\n\nTe mando el archivo.\n\n${signoff}\nEjemplo S.A.`).rest, "Ejemplo S.A.", signoff);
-  // A longer line with a comma, or one above a sentence, is the person's own.
-  for (const own of ["Here is who comes to the meeting,\nJane Doe", "Un cordial saludo,\nnos vemos el lunes en la oficina."]) assert.equal(trimText(`Hola Max:\n\nTe mando el archivo.\n\n${own}`).rest, "", own);
+  const mail = (end: string) => `Hola Max:\n\nTe mando el archivo.\n\n${end}`;
+  // A short closing with a comma, right above the sender's name.
+  for (const signoff of ["Un cordial saludo,", "Un abrazo,", "Bien à vous,", "Met vriendelijke groet,"]) assert.equal(trimText(mail(`${signoff}\nAna López\nEjemplo S.A.`), "Ana").rest, "Ana López\nEjemplo S.A.", signoff);
+  for (const signoff of ["Saludos, Ana", "Atentamente, Ana López", "Cordialement, Marie", "Best regards Jane Doe", "Kind regards Jane"]) assert.equal(trimText(mail(`${signoff}\nEjemplo S.A.`)).rest, "Ejemplo S.A.", signoff);
+  // Not above the sender's name (a list, a line inside the signature), or longer: the person's own, or the sign-off above wins.
+  for (const own of ["Attendees,\nJane Doe\nMax Muster", "Here is who comes to the meeting,\nAna López", "Un cordial saludo,\nnos vemos el lunes en la oficina."]) assert.equal(trimText(mail(own), "Ana").rest, "", own);
+  assert.equal(trimText(mail("Best regards,\nJane Doe\nHead of Sales,\nAcme Inc."), "Jane").rest, "Jane Doe\nHead of Sales,\nAcme Inc.");
 });
 
 test("trimText keeps a message that goes on after its thanks", () => {

@@ -37,7 +37,7 @@ const REMOTE = /^(https?:|\/\/)/i;
 /** The mail's HTML made safe to show and split into what shows and what folds. Runs in the page (DOMParser).
  *  `images`: the server's proxied path for each remote image address (server/mailimg.ts); an address not in it does
  *  not load (the frame's Content-Security-Policy blocks every other remote address too). */
-export function prepareHtml(html: string, images: Record<string, string> = {}, origin = location.origin): { body: string; trimmed: boolean; styled: boolean } {
+export function prepareHtml(html: string, images: Record<string, string> = {}, origin = location.origin, sender = ""): { body: string; trimmed: boolean; styled: boolean } {
   const doc = new DOMParser().parseFromString(html, "text/html");
   doc.querySelectorAll(DROP).forEach((e) => e.remove());
   const via = (u: string) => (images[u.trim()] ? origin + images[u.trim()] : null);
@@ -117,7 +117,7 @@ export function prepareHtml(html: string, images: Record<string, string> = {}, o
   const lines = texts.map((n) => n.textContent ?? "");
   let sign: Node | null = null;
   texts.forEach((n, i) => {
-    if (signoffAt(lines, i)) sign = n;
+    if (signoffAt(lines, i, sender)) sign = n;
   });
   if (sign) {
     const range = doc.createRange();
@@ -169,9 +169,10 @@ export function TrimToggle({ open, onToggle }: { open: boolean; onToggle: () => 
   );
 }
 
-export function HtmlMail({ html, images }: { html: string; images?: Record<string, string> }) {
+/** `sender`: the sender's first name, for a sign-off known by its shape (`signoffAt`). */
+export function HtmlMail({ html, images, sender }: { html: string; images?: Record<string, string>; sender?: string }) {
   const dark = useIsDark();
-  const base = useMemo(() => prepareHtml(html, images), [html, images]);
+  const base = useMemo(() => prepareHtml(html, images, location.origin, sender), [html, images, sender]);
   // Mail whose own CSS paints a background (a card, a table) that styledHtml's text check missed: found after it loaded.
   const [painted, setPainted] = useState(false);
   useEffect(() => setPainted(false), [html]);
@@ -236,8 +237,8 @@ export function HtmlMail({ html, images }: { html: string; images?: Record<strin
 }
 
 /** Plain text with links, the tail folded. */
-export function TextMail({ text }: { text: string }) {
-  const { body, rest } = useMemo(() => trimText(text), [text]);
+export function TextMail({ text, sender }: { text: string; sender?: string }) {
+  const { body, rest } = useMemo(() => trimText(text, sender), [text, sender]);
   const [open, setOpen] = useState(false);
   const show = (t: string) =>
     linkify(t).map((s, i) =>

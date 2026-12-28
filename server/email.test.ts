@@ -206,7 +206,9 @@ test('a quote of the agent\'s own mail is left out, wrapped or not', () => {
   for (const own of ['Bonjour\n\nEnvoyé à partir de notre bureau', 'Bonjour\n\nTélécharger Outlook pour Android sur mon téléphone']) assert.equal(splitMail(own).own, own);
   for (const own of ['Hola\n\nEnviado desde la oficina de Bob', 'Hola\n\nEnviado desde Correos esta mañana']) assert.equal(splitMail(own).own, own);
   for (const end of ['Thanks', 'Danke', 'Gracias', 'Muchas gracias,', 'Un saludo', 'Merci', 'Merci beaucoup !', 'Cordialement,']) assert.equal(commandOf(`stop\n\n${end}\nAda`), '/stop', end);
-  for (const end of ['Saludos, Ada', 'Un cordial saludo,\nAda']) assert.equal(commandOf(`stop\n\n${end}`), '/stop', end);
+  assert.equal(commandOf('stop\n\nSaludos, Ada'), '/stop');
+  assert.equal(commandOf('stop\n\nUn cordial saludo,\nAda', 'Ada'), '/stop');
+  assert.equal(commandOf('stop\nthe deployment now,\nAda', 'Ada'), null);
   // A sign-off the Inbox folds counts too (web/mailview.ts `signoffAt`): Swiss "Freundliche Grüsse", "Gruss Ada".
   for (const end of ['Freundliche Grüsse\nAda', 'Freundliche Grüße\nAda', 'Gruss\nAda', 'Gruss Ada', 'Danke Ihnen\nAda']) assert.equal(commandOf(`stop\n\n${end}`), '/stop', end);
   // English business sign-offs: "Thanks & Regards", "Yours faithfully", "Respectfully".
