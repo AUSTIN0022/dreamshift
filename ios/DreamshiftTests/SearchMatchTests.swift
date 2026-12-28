@@ -24,10 +24,11 @@ final class SearchMatchTests: XCTestCase {
         let cases = try JSONDecoder().decode(Cases.self, from: Data(contentsOf: url)).cases
         XCTAssertGreaterThanOrEqual(cases.count, 40)
         for c in cases {
+            // Compared as UTF-16 units: Swift's == treats カ and U+3099 as ガ, the search does not.
             if let f = c.fold {
-                XCTAssertEqual(SearchMatch.fold(f), c.folded, c.name)
+                XCTAssertEqual(Array(SearchMatch.fold(f).utf16), c.folded.map { Array($0.utf16) }, c.name)
             } else if let t = c.terms {
-                XCTAssertEqual(SearchMatch.terms(t), c.list, c.name)
+                XCTAssertEqual(SearchMatch.terms(t).map { Array($0.utf16) }, c.list?.map { Array($0.utf16) }, c.name)
             } else if let fields = c.fields {
                 // A missing "score" is null in the file: no match.
                 XCTAssertEqual(SearchMatch.score(fields, c.q ?? ""), c.score, c.name)
