@@ -5,7 +5,7 @@
 // Quoted earlier mail, the signature and the footer after the sign-off fold behind "···" (rules in mailview.ts).
 // Plain-text mail (and Slack) shows with links and the same fold.
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
-import { isProse, isSignoff, linkify, proxyCss, styledHtml, trimText } from "./mailview.ts";
+import { isProse, linkify, proxyCss, signoffAt, styledHtml, trimText } from "./mailview.ts";
 import { useT } from "./i18n.ts";
 import { useIsDark } from "./theme.ts";
 import { Button } from "./ui.tsx";
@@ -112,8 +112,13 @@ export function prepareHtml(html: string, images: Record<string, string> = {}, o
   marked.forEach((e) => take(e));
   // 3. The sign-off: everything after the last "Viele Grüße" / "Best," line with a short tail.
   const walker = doc.createTreeWalker(body, NodeFilter.SHOW_TEXT);
+  const texts: Node[] = [];
+  for (let n = walker.nextNode(); n; n = walker.nextNode()) texts.push(n);
+  const lines = texts.map((n) => n.textContent ?? "");
   let sign: Node | null = null;
-  for (let n = walker.nextNode(); n; n = walker.nextNode()) if (isSignoff(n.textContent ?? "")) sign = n;
+  texts.forEach((n, i) => {
+    if (signoffAt(lines, i)) sign = n;
+  });
   if (sign) {
     const range = doc.createRange();
     range.setStartAfter(sign);

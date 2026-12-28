@@ -117,6 +117,14 @@ test("plain-text mail folds more sign-offs with the name on the same line", () =
   }
 });
 
+test("a sign-off in any language by its shape, and with the name on the same line by the one list (#7403)", () => {
+  // A short closing with a comma, right above a name.
+  for (const signoff of ["Un cordial saludo,", "Un abrazo,", "Bien à vous,", "Met vriendelijke groet,"]) assert.equal(trimText(`Hola Max:\n\nTe mando el archivo.\n\n${signoff}\nAna López\nEjemplo S.A.`).rest, "Ana López\nEjemplo S.A.", signoff);
+  for (const signoff of ["Saludos, Ana", "Atentamente, Ana López", "Cordialement, Marie"]) assert.equal(trimText(`Hola Max:\n\nTe mando el archivo.\n\n${signoff}\nEjemplo S.A.`).rest, "Ejemplo S.A.", signoff);
+  // A longer line with a comma, or one above a sentence, is the person's own.
+  for (const own of ["Here is who comes to the meeting,\nJane Doe", "Un cordial saludo,\nnos vemos el lunes en la oficina."]) assert.equal(trimText(`Hola Max:\n\nTe mando el archivo.\n\n${own}`).rest, "", own);
+});
+
 test("trimText keeps a message that goes on after its thanks", () => {
   for (const next of ["Could you send me the signed contract by Friday?", "Kannst du mir den Vertrag bis Freitag schicken?", "One more thing: the meeting moved to\n3pm.\n\nSam", "See attached.", "Can you call me"]) {
     const t = `Hi Max,\n\nThanks!\n\n${next}`;

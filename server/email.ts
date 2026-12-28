@@ -15,7 +15,7 @@ import { registrable } from './sitefilter.ts';
 import { internalAddress } from './netaddr.ts';
 import { ORIGINAL_MESSAGE, outlookHeadAt, quoteHeadAt, sentFromAt, WHEN } from '../kit/lib/quotehead.mjs';
 import { clip } from '../web/imagerefs.ts';
-import { isSignoff } from '../web/mailview.ts';
+import { signoffAt } from '../web/mailview.ts';
 import { ImapFlow, type MessageStructureObject } from 'imapflow';
 import { simpleParser, type ParsedMail } from 'mailparser';
 import nodemailer from 'nodemailer';
@@ -261,8 +261,8 @@ export function commandOf(own: string): string | null {
   const lines = own.split('\n').map((l) => l.trim()).filter(Boolean);
   if (!lines.length || !COMMAND.test(lines[0])) return null;
   const after = lines.slice(1);
-  // The same sign-offs the Inbox folds (`isSignoff`, web/mailview.ts), one list for both.
-  const signoff = isSignoff(after[0] ?? '');
+  // The same sign-offs the Inbox folds (`signoffAt`, web/mailview.ts), one rule for both.
+  const signoff = signoffAt(after, 0);
   if (after.length && !(after.length <= 3 && signoff && after.every((l) => l.length <= 40))) return null;
   return `/${lines[0].replace(/^\//, '').toLowerCase()}`;
 }
