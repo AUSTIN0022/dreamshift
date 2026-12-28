@@ -107,7 +107,8 @@ export type StoredItem = {
   exp?: string;
   /** Where it came from (an import or a connected vault): updating the same item again instead of adding a copy. */
   source?: string;
-  /** Per field, keyed hash of what a connected vault last gave: a sync overwrites a field only when it changed there. */
+  /** Per field, keyed hash of what a connected vault last gave: a sync overwrites a field only when it changed there.
+   *  `changed`: the item's change time in the connected vault (1Password), so a sync skips reading it while it stays. */
   synced?: Record<string, string>;
   createdAt: number;
   updatedAt: number;
@@ -1034,8 +1035,9 @@ export function importItems(person: string, slug: unknown, items: ImportedItem[]
     try {
       const input: ItemInput = { kind: it.kind, title: it.title, urls: it.urls.length ? it.urls : undefined, folder: it.folder };
       let synced: Record<string, string> | undefined;
-      if (syncKey) {
-        synced = {};
+      if (syncKey && raw.changed && existing?.synced?.changed === raw.changed) synced = existing.synced;
+      else if (syncKey) {
+        synced = raw.changed ? { changed: raw.changed } : {};
         const prev = existing?.synced;
         const vals: Record<'username' | 'password' | 'otp' | 'notes', string | undefined> = {
           username: it.username,
@@ -1090,9 +1092,17 @@ export async function copyConnected(person: string, from: unknown, to: unknown, 
   const logins = getItems ? await byName(person, src, token, undefined, (name) => getItems(token, name)) : [];
   if (!getItems) {
     const list = await byName(person, src, token, undefined, (name) => m.listItems(token, name));
+    const had = new Map(v.items.map((i) => [i.source, i.synced?.changed]));
+    const moved = new Set(v.movedSources ?? []);
     for (const meta of list.slice(0, 5000)) {
+      const key = sourceKey(`connected:${src.manager}`, [`${src.slug}/${meta.id}`]);
+      if (moved.has(key) || (meta.changed && had.get(key) === meta.changed)) {
+        logins.push({ meta, secrets: {} });
+        continue;
+      }
       try {
-        logins.push(await m.getItem(token, src.name, meta.id));
+        const got = await m.getItem(token, src.name, meta.id);
+        logins.push({ ...got, meta: got.meta && { ...got.meta, changed: meta.changed } });
       } catch {
         failed++;
       }
@@ -1100,7 +1110,7 @@ export async function copyConnected(person: string, from: unknown, to: unknown, 
   }
   const items: ImportedItem[] = [];
   for (const { meta, secrets: s } of logins.slice(0, 5000)) {
-    if (meta) items.push({ kind: 'login', title: meta.title, urls: meta.hosts.map((h) => `https://${h}`), username: s.username, password: s.password, totp: s.otp, sourceId: `${src.slug}/${meta.id}`, folder: src.name });
+    if (meta) items.push({ kind: 'login', title: meta.title, urls: meta.hosts.map((h) => `https://${h}`), username: s.username, password: s.password, totp: s.otp, sourceId: `${src.slug}/${meta.id}`, folder: src.name, changed: meta.changed });
   }
   const r = importItems(person, v.slug, items, `connected:${src.manager}`, false, token);
   const after = mustRead(person, v.slug);
