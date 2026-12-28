@@ -1880,7 +1880,7 @@ export const AGENT_TRAINING: Record<string, Training> = {
  *  (server/env.ts `TELEMETRY_OFF`), Codex's config (`CODEX_TELEMETRY_OFF`), each ACP agent's audited switches
  *  (server/telemetry.test.ts `ACP`; agents without a switch Dreamshift can set have no line). */
 export const KIND_TURNED_OFF: Partial<Record<Kind, string>> = {
-  claude: 'Dreamshift turns off Claude Code’s telemetry, error reports and auto-updates.',
+  claude: 'Dreamshift turns off Claude Code’s telemetry, error reports and feedback.',
   codex: 'Dreamshift turns off Codex’s usage data and feedback.',
 };
 export const AGENT_TURNED_OFF: Record<string, string> = {
