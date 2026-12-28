@@ -19,7 +19,7 @@ import { gatewayOwned } from './gatewayroute.ts';
 // Sealed connectors link their requests to a key request on the person's devices (its hooks register on import).
 import './connseal.ts';
 import { type Account, type Cred, type Grant, type Mode, accessOf, getGrant, accountLabel, accountOfConnector, allAccountsOf, activeGrant, endForTask, logCall, onGrantChange, pendingGrant, request, revokeGrant, takeRestarted, waitFor } from './vault.ts';
-import { allPages } from '../kit/lib/listpages.mjs';
+import { allPages, isCursor } from '../kit/lib/listpages.mjs';
 
 type Msg = { jsonrpc?: string; id?: string | number | null; method?: string; params?: Record<string, unknown> };
 type Tool = { name: string; annotations?: { readOnlyHint?: boolean } };
@@ -152,9 +152,10 @@ export async function primeTools(personId: string, connector: string): Promise<v
 /** A connector's tool list from its gateway with every page (`allPages`): `toolMode` needs `readOnlyHint` of each tool,
  *  and the gateway keeps the list whole for when the sign-in is sealed. */
 async function listTools(personId: string, connector: string, id: Msg['id']) {
-  const { answer } = await allPages('tools/list', (cursor?: string) => toGateway(personId, connector, { jsonrpc: '2.0', id, method: 'tools/list', ...(cursor === undefined ? {} : { params: { cursor } }) }));
+  const { answer, whole } = await allPages('tools/list', (cursor?: string) => toGateway(personId, connector, { jsonrpc: '2.0', id, method: 'tools/list', ...(cursor === undefined ? {} : { params: { cursor } }) }));
   const tools = (answer.result as { tools?: Tool[] } | undefined)?.tools;
-  if (tools) toolLists.set(`${personId}/${connector}`, tools);
+  // A list that broke off is not kept: a tool on a missing page would count as writing.
+  if (tools && whole) toolLists.set(`${personId}/${connector}`, tools);
   return answer;
 }
 
@@ -256,7 +257,7 @@ export async function handleVaultMcp(taskId: string, connector: string, msg: Msg
   connector = v.connector;
   const listKey = `${personId}/${connector}`;
   try {
-    if (msg.method === 'tools/list' && !msg.params?.cursor) return await listTools(personId, connector, msg.id);
+    if (msg.method === 'tools/list' && !isCursor(msg.params?.cursor)) return await listTools(personId, connector, msg.id);
     if (msg.method !== 'tools/call') return await toGateway(personId, connector, msg);
     const tool = String(msg.params?.name ?? '');
     const list = toolLists.get(listKey) ?? (((await listTools(personId, connector, 'list')).result as { tools?: Tool[] } | undefined)?.tools ?? []);

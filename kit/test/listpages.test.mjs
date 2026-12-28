@@ -16,5 +16,10 @@ test('allPages: every page in order as one answer without a cursor; a page missi
   let n = 0
   const endless = await allPages('tools/list', async () => page([`t${++n}`], `c${n}`))
   assert.deepEqual([n, endless.whole], [100, false])
+  // An empty cursor ends the list; one named again is asked once and ends a list that is not whole.
+  assert.deepEqual(names(await allPages('tools/list', async () => page(['only'], ''))), ['only'])
+  let again = 0
+  const round = await allPages('tools/list', async () => (again++, page(['only'], 'same')))
+  assert.deepEqual([names(round), round.whole, again], [['only', 'only'], false, 2])
   assert.deepEqual(await allPages('prompts/list', async () => ({ error: { message: 'nope' } })), { answer: { error: { message: 'nope' } }, whole: false })
 })

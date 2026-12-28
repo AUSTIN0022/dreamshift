@@ -30,7 +30,7 @@ import { defOf, exportCred } from './credseal.mjs'
 import { getSecret } from './secrets.mjs'
 import { APP_TOKEN_KEY, appTokenAt } from './github.mjs'
 import tokenretry from './tokenretry.cjs'
-import { allPages } from './listpages.mjs'
+import { allPages, isCursor } from './listpages.mjs'
 import { fromServiceUser, systemdFd } from './loopowner.mjs'
 
 const { retryToken, tokenFailure } = tokenretry
@@ -750,10 +750,9 @@ export async function renewKept(store, name, l, ms = 30_000) {
  */
 function keepTools(store, name, cursor, page) {
   const { tools = [], at: _at, next, ...rest } = readCache(store, name) ?? {}
-  const more = cursor !== undefined && cursor !== null
+  const more = isCursor(cursor)
   if (more && cursor !== next) return
-  const after = page.nextCursor ?? undefined
-  writeCache(store, name, { ...rest, tools: more ? [...tools, ...page.tools] : page.tools, at: Date.now(), ...(after === undefined ? {} : { next: after }) })
+  writeCache(store, name, { ...rest, tools: more ? [...tools, ...page.tools] : page.tools, at: Date.now(), ...(isCursor(page.nextCursor) ? { next: page.nextCursor } : {}) })
 }
 
 /** The kept tool list when no page of it is missing, else null. */
@@ -799,7 +798,7 @@ async function protectedCall(store, name, c, req, res, body, { locals, runComman
       if (!FREE.has(m.method)) return rpcError(m.id, `${name} asks you first (level "Asks you"): it runs only after its owner approves it on their phone (Dreamshift asks when a chat calls it).`)
       if (m.method === 'ping') return { jsonrpc: '2.0', id: m.id, result: {} }
       if (m.method === 'initialize' && cache?.init) return { jsonrpc: '2.0', id: m.id, result: { ...cache.init, protocolVersion: m.params?.protocolVersion ?? cache.init.protocolVersion ?? PROTOCOL } }
-      if (m.method === 'tools/list' && !m.params?.cursor && keptTools(cache)) return { jsonrpc: '2.0', id: m.id, result: { tools: keptTools(cache) } }
+      if (m.method === 'tools/list' && !isCursor(m.params?.cursor) && keptTools(cache)) return { jsonrpc: '2.0', id: m.id, result: { tools: keptTools(cache) } }
     }
     if (grant && grant.mode !== 'write' && m.method === 'tools/call' && !readOnlyTool(cache, m.params?.name)) {
       return rpcError(m.id, `${m.params?.name} changes data; this approval is read only. Ask again with write access.`)
@@ -930,7 +929,7 @@ function freeFromCache(store, name, body) {
     if (m?.id === undefined) continue
     if (m.method === 'ping') answers.push({ jsonrpc: '2.0', id: m.id, result: {} })
     else if (m.method === 'initialize' && cache?.init) answers.push({ jsonrpc: '2.0', id: m.id, result: { ...cache.init, protocolVersion: m.params?.protocolVersion ?? cache.init.protocolVersion ?? PROTOCOL } })
-    else if (m.method === 'tools/list' && !m.params?.cursor && keptTools(cache)) answers.push({ jsonrpc: '2.0', id: m.id, result: { tools: keptTools(cache) } })
+    else if (m.method === 'tools/list' && !isCursor(m.params?.cursor) && keptTools(cache)) answers.push({ jsonrpc: '2.0', id: m.id, result: { tools: keptTools(cache) } })
     else return null
   }
   if (!answers.length) return { status: 202, body: '' }
