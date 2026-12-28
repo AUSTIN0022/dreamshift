@@ -280,17 +280,16 @@ test('a bare hour before a night starts is the small hours after it, not the aft
     assert.equal(parseWhen('this evening 1:30', now), d(2026, 11, 21, 1, 30));
     assert.equal(parseWhen('tomorrow night 1', now), d(2026, 11, 22, 1));
     assert.equal(parseWhen('tomorrow night 7', now), d(2026, 11, 21, 19));
+    // An hour before the evening is that afternoon, not the night after; after a night (from 20:00) 5 is still the night.
+    assert.equal(parseWhen('tomorrow evening 5', now), d(2026, 11, 21, 17));
+    assert.equal(parseWhen('morgen Abend 5', now), d(2026, 11, 21, 17));
+    assert.equal(parseWhen('tomorrow evening 4', now), d(2026, 11, 22, 4));
+    assert.equal(parseWhen('morgen nachts 5', now), d(2026, 11, 22, 5));
   }
+  assert.deepEqual(suggestWhen('friday evening 5', d(2026, 11, 20, 9)).map((s) => s.label), ['Friday evening 5 PM']);
   assert.deepEqual(suggestWhen('tonight 1', d(2026, 11, 20, 9)).map((s) => s.label), ['Tonight 1 AM']);
   assert.equal(parseWhen('tonight 1pm', d(2026, 11, 20, 9)), d(2026, 11, 20, 13));
   assert.equal(parseWhen('tomorrow evening at 8am', d(2026, 11, 20, 9)), d(2026, 11, 21, 8));
-});
-
-test('after an evening or night only a bare 1 to 4 is the night after, 5 and later the evening clock', () => {
-  assert.equal(parseWhen('tomorrow evening 5', NOW), d(2026, 11, 21, 17));
-  assert.equal(parseWhen('morgen Abend 5', NOW), d(2026, 11, 21, 17));
-  assert.equal(parseWhen('tomorrow night 5:30', NOW), d(2026, 11, 21, 17, 30));
-  assert.equal(parseWhen('tomorrow evening 4', NOW), d(2026, 11, 22, 4));
 });
 
 test('midnight at the end of a named evening falls on the next day even without a year', () => {
@@ -455,7 +454,7 @@ test('explicit 24-hour times 13:00-17:59 after an evening word keep their hour',
     ['heute abend 17:00', '2026-12-20T17:00:00.000Z'],
     // Bare 12-hour evening inputs still roll to the small hours after midnight.
     ['tonight 1', '2026-12-21T01:00:00.000Z'],
-    ['tomorrow night 4', '2026-12-22T04:00:00.000Z'],
+    ['tomorrow night 5', '2026-12-22T05:00:00.000Z'],
   ];
   for (const [phrase, expected] of cases) {
     const at = resolveReminder(readReminder(phrase), now, { timeZone: 'UTC' });
