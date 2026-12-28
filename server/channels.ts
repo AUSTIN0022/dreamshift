@@ -20,6 +20,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
+import { openDoneAt } from '../shared/items/chatitem.ts';
 import type { Ctx } from './ctx.ts';
 import { routeLink, shareLink } from '../web/netlinks.ts';
 import { publicHosts } from './mode.ts';
@@ -546,6 +547,7 @@ export function outgoingMd(ev: ChatEvent, buttons = false, lang: Language = 'en'
     return { text: cardAsk(ev, buttons, lang, !!before && repeatsAsk(ev, before)), media: ev.media ?? [], ...(opts.length ? { choices: opts.map((o) => ({ label: o.label })), card: ev.id } : {}) };
   }
   if (ev.kind === 'done') {
+    if (ev.deciding) return null;
     const steps = (ev.nextSteps ?? []).filter((s) => s.kind !== 'remind');
     return { text: cardDone(ev, buttons, lang), media: ev.media ?? [], ...(steps.length ? { choices: steps.map((s) => ({ label: s.label })), card: ev.id } : {}) };
   }
@@ -603,10 +605,11 @@ export function openAsk(events: ChatEvent[]): AskEv | undefined {
   return ev && !ev.answered && !ev.closed && !ev.deciding && !ev.proposal ? ev : undefined;
 }
 
-/** The newest done card while its next steps are still open, if any. */
+/** The open done card (the apps' rule, `openDoneAt`) while it has next steps to pick by number, if any. */
 export function openDone(events: ChatEvent[]): DoneEv | undefined {
-  const last = [...events].reverse().find((e) => (e.kind === 'done' || e.kind === 'user' || e.kind === 'ask') && !e.hidden);
-  return last?.kind === 'done' && last.chosen === undefined && last.nextSteps?.some((s) => s.kind !== 'remind') ? last : undefined;
+  const i = openDoneAt(events);
+  const done = i < 0 ? undefined : (events[i] as DoneEv);
+  return done?.nextSteps?.some((s) => s.kind !== 'remind') ? done : undefined;
 }
 
 /** How a message goes into the chat task: an API call (path below /api/tasks/<id>/) and its body. */
@@ -919,6 +922,8 @@ export async function sendText(person: string | null, text: unknown, files: unkn
 let typing: NodeJS.Timeout | null = null;
 /** Events already sent (by id). */
 const sentEvents = new Set<string>();
+/** Tests: what a restart forgets (the list of sent events is in memory only). */
+export const forgetSent = () => sentEvents.clear();
 let started = false;
 
 /** Sends the chat tasks' messages to the messengers (once, at startup). */
@@ -926,12 +931,13 @@ export function startChannels() {
   if (started) return;
   started = true;
   onChange((msg) => {
-    const m = msg as { type?: string; taskId?: string; event?: ChatEvent; patch?: boolean };
+    const m = msg as { type?: string; taskId?: string; event?: ChatEvent; patch?: boolean; fields?: Record<string, unknown> };
     if (m.type !== 'event' || !m.taskId || !m.event) return;
-    // Only new events go out, and a question card when it opens: ask_user makes it "deciding" (the orchestrator may
-    // answer it) and opens it with an update. Other updates (a card answered or closed) never go out again, also
-    // after a restart, when the list of sent events is empty.
-    if (m.patch && !(m.event.kind === 'ask' && openAsk([m.event])?.id === m.event.id)) return;
+    // Only new events go out, and a card when it opens: ask_user and report_done make it "deciding" (the orchestrator
+    // may answer it or say the work is not done) and open it with the update that ends `deciding`. Every other update
+    // (a card answered, closed, a to-do ticked, a question on it) never sends it again, also after a restart, when the
+    // list of sent events is empty.
+    if (m.patch && !(m.fields?.deciding === false && (m.event.kind === 'ask' ? openAsk([m.event])?.id === m.event.id : m.event.kind === 'done' && openDoneAt([m.event]) === 0))) return;
     const task = getTask(m.taskId);
     if (!isChatTask(task)) return;
     // An event goes out once (a second emit of the same event, e.g. from a resumed turn).

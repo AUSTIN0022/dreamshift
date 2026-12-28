@@ -33,6 +33,7 @@ const rules = await import('../web/issues.ts');
 const issues = await import('./issues.ts');
 const todos = await import('./todos.ts');
 const store = await import('./store.ts');
+const { openTodosOf } = await import('./now.ts');
 const { fromLinear, statusOf } = await import('./issueimport.ts');
 
 const ann = { person: 'ann' };
@@ -400,6 +401,33 @@ test("a done card's to-do with a due date, reminder or notes stays when a newer 
   assert.deepEqual([kept.status, kept.card, kept.due, kept.remind], ['todo', undefined, '2099-01-15T09:00', [60]]);
   assert.deepEqual([issues.findIssue('ann', host.id)!.status, issues.findIssue('ann', host.id)!.card], ['todo', undefined]);
   assert.equal(issues.findIssue('ann', pack.id)!.status, 'canceled', "one nobody touched is still won't do");
+});
+
+test("a done card the orchestrator still decides on or turned back lists no to-dos; the card before keeps its own", () => {
+  issues.watchTasks();
+  const task = store.createTask({ prompt: 'Launch', cwd: dir, model: 'm', owner: 'ann' } as Parameters<typeof store.createTask>[0]);
+  store.addEvent(task.id, { kind: 'done', summary: 'First', links: [], todos: [{ text: 'Sign the lease' }] } as never);
+  const lease = issues.issueOfCard(task.id, 0)!;
+  const next = store.addEvent(task.id, { kind: 'done', summary: 'Second', links: [], deciding: true, todos: [{ text: 'Order the sign' }] } as never);
+  assert.equal(issues.findIssue('ann', lease.id)!.status, 'todo', 'the deciding card closes nothing');
+  assert.equal(issues.listIssues('ann').issues.some((i) => i.text === 'Order the sign'), false);
+  // The to-do list (Task.openTodos) shows the same card's to-dos as its issues, by the same index.
+  const listed = () => openTodosOf(store.getEvents(task.id)).map((t) => t.text);
+  assert.deepEqual(listed(), ['Sign the lease']);
+  store.patchEvent(task.id, next.id, { closed: 'Not done yet.', turnedBack: true, deciding: false } as never);
+  assert.equal(issues.listIssues('ann').issues.some((i) => i.text === 'Order the sign'), false, 'a turned-back card makes none');
+  assert.equal(issues.issueOfCard(task.id, 0)?.id, lease.id);
+  assert.deepEqual(listed(), ['Sign the lease']);
+});
+
+test("Back to Bots closes the done card but keeps its to-dos", () => {
+  issues.watchTasks();
+  const task = store.createTask({ prompt: 'Office', cwd: dir, model: 'm', owner: 'ann' } as Parameters<typeof store.createTask>[0]);
+  store.addEvent(task.id, { kind: 'done', summary: 'Set up', links: [], todos: [{ text: 'Sign the contract' }] } as never);
+  const sign = issues.issueOfCard(task.id, 0)!;
+  assert.ok(store.closeOpenDone(task.id, 'Back to Bots'));
+  assert.equal(issues.findIssue('ann', sign.id)!.status, 'todo');
+  assert.equal(issues.issueOfCard(task.id, 0)?.id, sign.id);
 });
 
 test('a newer done card fills in a due date and group missing on the existing to-do without overwriting set ones', () => {

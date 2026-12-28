@@ -36,7 +36,7 @@ import { isServer, sudoBlocked } from './mode.ts';
 import { Router } from './routes/router.ts';
 import { type AskEv, answerFirst, commandNotShown, writeTextNow, leftOutOfCard, leftOutText, sudoCardError } from './asks.ts';
 import { watchPreview } from './previewwatch.ts';
-import { type ChatEvent, type Command, type Link, type NextStep, type Option, type Task, type Todo, addEvent, addLocalBrowserPage, broadcast, closeOpenDone, getEvents, getTask, isPersonMessage, listTasks, patchEvent, updateTask } from './store.ts';
+import { type ChatEvent, type Command, type Link, type NextStep, type Option, type Task, type Todo, addEvent, addLocalBrowserPage, broadcast, getEvents, getTask, isPersonMessage, listTasks, patchEvent, updateTask } from './store.ts';
 import { isEmoji, reactTarget, toggleReaction } from '../web/reactions.ts';
 import { approvedOption, parseApproval, renewOption } from './approval.ts';
 import { deriveWatch, parseWatch, type CardWatch, type DerivedWatch } from './cardwatch.ts';
@@ -734,13 +734,19 @@ function dreamshiftToolDefs(taskId: string, outcome: () => ToolOutcome): ToolDef
           // Alternatives only mean something with two or more steps to start (reminders are chips of their own).
           ...(args.one_of && steps.filter((s) => s.kind !== 'remind').length > 1 ? { oneOf: true as const } : {}),
           ...(todos.length ? { todos } : {}),
+          // Not shown as open while the orchestrator decides whether the work is done (like ask_user's card).
+          deciding: true,
         }) as NonNullable<ToolOutcome['done']>;
-        const more = await orchestrate(taskId, 'done');
-        if (more) {
-          // The card is in the chat since addEvent: without this it stays open, with Archive, while the agent works on.
-          closeOpenDone(taskId, 'Not done yet.');
-          return text(`Not done yet. The orchestrator says:\n${more}\nContinue the work.`);
+        let more: string | null = null;
+        try {
+          more = await orchestrate(taskId, 'done');
+        } finally {
+          // "Not done yet" closes this card before it leaves deciding, so it never shows as open in between; it keeps no
+          // to-dos (`todoCardOf`), also when Back to Bots closed it meanwhile.
+          if (more) patchEvent(taskId, ev.id, { closed: 'Not done yet.', turnedBack: true });
+          patchEvent(taskId, ev.id, { deciding: false });
         }
+        if (more) return text(`Not done yet. The orchestrator says:\n${more}\nContinue the work.`);
         outcome().done = ev;
         updateTask(taskId, { status: 'input', pending: 'done' });
         // The task's issue (issues.ts) is done with it.
