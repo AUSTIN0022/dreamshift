@@ -123,7 +123,8 @@ import { highMemoryPressure, MEMORY_WAIT, busyReason, decide, macRoom, placement
 import { Codex, type ThreadEvent, type ThreadOptions } from '@openai/codex-sdk';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { SessionState, canSteer, claudeSessionEvents, steerDecision } from './sessionstate.ts';
-import { Acp, Updates, acpExited, GOOGLE_VERIFICATION, agyLoginArgs, agyBin, agyStartFailure, agySupportsSteer, isAcpSteerBusy, isAcpSteerDeclined, allowPermission, guardedPermission, googleModels, bridgeServer, BRIDGE, readOnlyPermission, parseAgyWarning, stoppedLastTurn, AFTER_STOP_NOTE, type AcpChild, type AcpPromptResult } from './antigravity.ts';
+import { stopNote } from './stopnote.ts';
+import { Acp, Updates, acpExited, GOOGLE_VERIFICATION, agyLoginArgs, agyBin, agyStartFailure, agySupportsSteer, isAcpSteerBusy, isAcpSteerDeclined, allowPermission, guardedPermission, googleModels, bridgeServer, BRIDGE, readOnlyPermission, parseAgyWarning, type AcpChild, type AcpPromptResult } from './antigravity.ts';
 import { agentAuthEnv, agentSpec, askingCalls, pinnedFileEnv, keyAuth, wrapperMode, antigravityModel, fullAccessCalls, lowReasoningCalls, modelCall, readOnlyCalls, resumeWay, sessionModels, traitCalls, withConfig, withInstructions, type AcpAgentSpec, type AcpCall, type AcpSession } from './acpagents.ts';
 import { acpSpawn, remember } from './acpprobe.ts';
 import { type Provider, KINDS, loginFileFacts, LOOP_KINDS, accountOf, accountsOf as providerAccountsOf, baseIdOf, cachedProviderSubPcts, knownAccountEmails, orderedAccountsOf, agentKeyEnv, agyAccountEnv, cannotRunText, dropModelNotice, refusedModel, codexAccountEnv, agyRun, needsKey, providerStatus, providerModels, loginCommandsOf, signedInQuiet, tierModelsFor, claudeEnv, claudeSettings, codexBin, codexCli, credentialToUse, elsewhereProblem, engineOf, getProvider, runsElsewhere, listProviders, ownerSession, portableSession, readKey, readKeyFor, readSharedKeyFor } from './providers.ts';
@@ -1851,7 +1852,8 @@ export async function send(taskId: string, text: string, mode: Mode, by: UserBy 
   // Not the Inbox manager: a fixed Bot, shown in the Bots views (inboxmanager.ts).
   if (task.channel === 'inbox' && by === 'person' && !task.listed && !isManagerTask(task)) task = updateTask(taskId, { listed: true }) ?? task;
   // Incognito (incognito.ts): the agent reads the person's own words and nothing else. What Dreamshift would say by
-  // itself becomes one neutral line (`verbatim`: the text is the person's, sent again after a restart).
+  // itself becomes one neutral line (`verbatim`: the text is the person's, sent again after a restart). One exception
+  // is in runTurn: the stop note (stopnote.ts), the person's own requests with one fixed sentence.
   if (task.incognito && by !== 'person' && !opts.verbatim) text = INCOGNITO_CONTINUE;
   if (task.incognito) opts = { ...opts, explain: undefined };
   const gate = voiceGate(taskId, opts.voice?.id, opts.hold);
@@ -2480,6 +2482,12 @@ async function runTurn(task0: Task, text: string, mode: Mode, by: UserBy, askId?
     const other = first ? startNoteFor(task) : fromPerson && !askId ? topicNoteFor(task, text) : '';
     if (other) message = `${other}\n\n${message}`;
   }
+
+  // A request the person stopped is still in the agent's session as if unfinished: every engine hears that it ended
+  // when this turn goes on with earlier work (a restart, "Continue where you stopped") or follows the Stop (stopnote.ts).
+  // Not in a fresh scheduled run: its own session never held the stopped request.
+  const stopped = command || run.compactOnly || fresh ? '' : stopNote(getEvents(task.id));
+  if (stopped) message = `${stopped}\n\n${message}`;
 
   // The step list's rule before each message, as Claude Code gets it from its prompt hook (stepListHooks): the other
   // engines have no such hook, so it goes in front of the message the engine reads (not the one the chat shows).
@@ -5343,8 +5351,6 @@ async function acpTurn(task: Task, run: Run, provider: Provider, message: string
       else updateTask(task.id, { sessionId, sessionProvider: provider.id, sessionPlace: placeOf(task).id, reportedContext: undefined });
       if (spec && !incog) message = withInstructions(append, message);
     }
-    // The agent's session still holds the request the person stopped: say it ended, or the agent runs it again (#5785).
-    if (resumed && !compact && stoppedLastTurn(getEvents(task.id))) message = `${AFTER_STOP_NOTE}\n\n${message}`;
     const sid = sessionId!;
     const call = async (c: AcpCall) => {
       const r = await acp.request<{ configOptions?: unknown }>(c.method, c.params);
@@ -6298,7 +6304,7 @@ async function settleTurn(taskId: string, run: Run) {
     return;
   }
   if (outcome.aborted) {
-    stoppedRow(taskId);
+    stoppedRow(taskId, endedBy(taskId, run));
     // Messages sent while the stopped engine shut down (stop() dropped the ones from before): they start the next turn.
     if (pending.length) {
       await startPending();
@@ -7324,11 +7330,37 @@ export async function laterTitle(taskId: string, reply?: string) {
   renameForLater(taskId, title);
 }
 
+/** The requests a Stop ended (stopnote.ts): every one the agent had read in the stopped turn. A turn that only went on
+ *  with earlier work (a restart's note, Resume) ended the request before it. A turn whose engine read nothing ended
+ *  none: its message stays Queued and goes to the next turn (#8168). */
+function endedBy(taskId: string, run: Run): string[] {
+  const evs = getEvents(taskId);
+  const first = new Set(run.first?.evIds ?? []);
+  const from = evs.findIndex((e) => first.has(e.id));
+  if (from < 0) return [];
+  const unread = new Set((getTask(taskId)?.unread ?? []).flatMap((u) => u.evIds ?? []));
+  const read = (e: ChatEvent): e is Extract<ChatEvent, { kind: 'user' }> => e.kind === 'user' && !e.hidden && !e.queued && !unread.has(e.id);
+  const turn = evs.slice(from).filter(read);
+  if (!turn.length) return [];
+  const asked = turn.filter((e) => !e.resume);
+  if (asked.length) return asked.map((e) => e.id);
+  const before = evs.slice(0, from).findLast((e) => read(e) && !e.resume);
+  return before ? [before.id] : [];
+}
+
+/** Resume after a Stop: the agent goes on with what that Stop ended, so it is no longer ended. Only right after the
+ *  Stop (Resume also shows after an error), and only that Stop's requests. */
+export function resumeStopped(taskId: string) {
+  if (getTask(taskId)?.pending !== 'stopped') return;
+  const last = getEvents(taskId).findLast((e) => e.kind === 'activity' && !e.hidden && !!e.ended);
+  if (last?.kind === 'activity' && last.ended?.length) patchEvent(taskId, last.id, { ended: [] });
+}
+
 /** The "Stopped" row, naming who stopped the task when it was not its own person. */
-function stoppedRow(taskId: string) {
+function stoppedRow(taskId: string, ended: string[] = []) {
   const by = stoppedBy.get(taskId);
   stoppedBy.delete(taskId);
-  activity(taskId, 'stop', 'Stopped', { by });
+  activity(taskId, 'stop', 'Stopped', { by, ended });
 }
 
 export function stop(taskId: string, by?: ActBy) {
@@ -8129,6 +8161,7 @@ function stopInDrain(taskId: string, after: Pushed[] = []) {
   const t = getTask(taskId)!;
   const snap = (t.relay ?? null) as RelaySnap | null;
   const unit = run?.unit ?? snap?.unit;
+  const ended = run ? endedBy(taskId, run) : [];
   // A Codex run is gone once let go: what it had not read is in the snapshot then.
   const given = run ? takeLeft(run) : (snap?.run.unread ?? []).map(([, p]) => p);
   const unread = [...after, ...given, ...t.queue.map((q) => ({ text: q.text, evIds: q.evIds ?? [] }))];
@@ -8143,7 +8176,7 @@ function stopInDrain(taskId: string, after: Pushed[] = []) {
   keepUnread(taskId, unread);
   endSubagents(taskId);
   if (t.status === 'archived') return;
-  stoppedRow(taskId);
+  stoppedRow(taskId, ended);
   updateTask(taskId, { status: 'input', pending: 'stopped', macWait: null });
 }
 

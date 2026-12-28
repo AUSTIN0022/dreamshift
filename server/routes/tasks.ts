@@ -25,7 +25,7 @@ import { folders, gitInfoAs } from './system.ts';
 import { OpenPathError, openPath } from '../openpath.ts';
 import { FileError, allFiles, changesOf, grepFiles, readPath, writePath } from '../taskfiles.ts';
 import { jobZone, personZone, timeLabel, zoneForEdit, zoneOrNull } from '../cronzone.ts';
-import { askSmall, nextCron, cancelQueued, runJobNow, sendNow, setTaskRouteMode, forkAt, laterTitle, renameForLater, rewind, rewindPreview, retryVoiceMessage, cancelVoiceMessage, goOnAfterMove, send, startHeld, stop, takeUnread, isRunning, summarize, transcript, unseenConversation, HANDOVER_CHARS, backOf } from '../runner.ts';
+import { askSmall, resumeStopped, nextCron, cancelQueued, runJobNow, sendNow, setTaskRouteMode, forkAt, laterTitle, renameForLater, rewind, rewindPreview, retryVoiceMessage, cancelVoiceMessage, goOnAfterMove, send, startHeld, stop, takeUnread, isRunning, summarize, transcript, unseenConversation, HANDOVER_CHARS, backOf } from '../runner.ts';
 import { callApi, ownerName } from '../tools.ts';
 import { baseIdOf, elsewhereProblem, engineOf, getProvider, runsElsewhere, inferProvider, listProviders, providerModels, providerStatus, label as modelLabel } from '../providers.ts';
 import { hubName } from '../mode.ts';
@@ -2361,7 +2361,9 @@ export function register(router: Router) {
           if (isRunning(task.id)) return json(res, 200, { ok: true });
           const by = byOf(ctx, task.id);
           if (by.foreign) activity(task.id, 'resume', 'Resumed', { by });
-          void sendAs(ctx, task.id, 'Continue.', 'continue');
+          resumeStopped(task.id);
+          // It goes on with the request before it (a `resume` row): a later Stop ends that request, not "Continue."
+          void send(task.id, 'Continue.', 'continue', 'person', undefined, { person: actorPerson(ctx) ?? null, resume: true });
           return json(res, 200, { ok: true });
         }
         if (action === 'rename') {
