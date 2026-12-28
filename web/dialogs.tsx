@@ -14,7 +14,8 @@ import { Badge, Button, Empty, Highlight, InfoTip, Notice, Progress, SearchEmpty
 import { api, logoKey, signsIn, type Account, type Fallback, type Model, type ProviderKind, type ProviderStatus, type ProviderStub, type SwitchMode, type Task, type Use, type UsageWindow } from './api.ts';
 import { record } from './undo.ts';
 import { ModelPicker } from './ModelPicker.tsx';
-import { AUTO_PICK, isAutoPick, modelName, refreshModels, setCachedUse, useModels } from './Models.tsx';
+import { isAutoPick, modelName, refreshModels, setCachedUse, useModels } from './Models.tsx';
+import { taskPick } from './defaultModel.ts';
 import { amAdmin, isMultiplayer } from './team.ts';
 import type { ReactNode } from 'react';
 import { at, DAY, nextWeekday, suggestWhen, tomorrowAt } from './when.ts';
@@ -1003,14 +1004,12 @@ export function TaskModel({ task, onClose, onDone }: { task: Task; onClose: () =
             incognito={task.incognito}
             place={task.place}
             auto
-            current={task.route ? AUTO_PICK : { provider: task.provider ?? 'claude', model: task.model }}
+            current={taskPick(task)}
             onClose={onClose}
             onPick={(m) => {
               // Instant: closes and says so at once; a failure is flashed.
               onDone(tr('Model: {model}.', { model: modelName(models, providers, m) }));
-              const was = task.route ? { provider: 'auto', model: 'auto' } : { provider: task.provider ?? 'claude', model: task.model };
-              record(tr('Model {model} for “{title}”', { model: modelName(models, providers, m), title: task.title.slice(0, 40) }), () => api.setModel(task.id, was.provider, was.model));
-              api.setModel(task.id, m.provider, m.model).catch((e) => onDone(tr('Could not change the model: {error}', { error: (e as Error).message })));
+              api.setModel(task.id, m.provider, m.model, taskPick(task)).catch((e) => onDone(tr('Could not change the model: {error}', { error: (e as Error).message })));
             }}
           />
         </div>

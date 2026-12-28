@@ -2,7 +2,7 @@
 // (undo.ts). Most of these cannot be taken back safely (a key went to the server, a phone was paired, a message went
 // to an agent): Z then says why. Some can, from the call's own arguments or answer (a setup item ticked, a place added).
 // Calls that only read or open something (a terminal, a preview, a ticket) are not listed and record nothing.
-// The places of a click that record a real inverse themselves (archive, rename, model, to-dos, …) call api without an
+// The places of a click that record a real inverse themselves (archive, rename, to-dos, …) call api without an
 // entry here. Tested in undoapi.test.ts.
 // The texts are thunks (`() => t("…")`): translated at the click in the person's language, never at import time.
 
@@ -51,6 +51,17 @@ export const UNDO_TABLE: Record<string, Entry> = {
   setTraits: {
     what: () => t("Changed the model options"),
     inverse: (api, a) => () => api.setTraits(...([a[0], a[2] ?? {}, a[1]] as never[])),
+  },
+  // Every model change (the button under the reply box, ⌘K › Model, the limit banner's Continue on …): Z puts back the
+  // model before and, when the pick changed them too, its options.
+  setModel: {
+    what: () => t("Changed the model"),
+    inverse: (api, a) => {
+      const id = String(a[0]);
+      const was = a[3] as { provider: string; model: string; traits?: Record<string, unknown> } | undefined;
+      if (!was) return null;
+      return () => Promise.all([api.setModel(...([id, was.provider, was.model, {}] as never[])), was.traits && api.setTraits(...([id, was.traits] as never[]))]);
+    },
   },
   setRouteMode: {
     what: () => t("Changed the Automatic mode"),
@@ -329,7 +340,7 @@ export const AT_CLICK = [
   "providerCap",
   // "Use for new chats" (ModelsPage.tsx, dialogs.tsx useForNew): its undo puts back the default, the order and the account.
   "useForNew",
-  "setModel", "use", "switchAccount", "defaultPlace", "openSideChat", "setSeen", "create", "todoTask", "reply", "setBugOffers", "setClipboard",
+  "use", "switchAccount", "defaultPlace", "openSideChat", "setSeen", "create", "todoTask", "reply", "setBugOffers", "setClipboard",
   "remind", "fork", "setBot", "archiveBot", "nameJob", "cronJob", "setWork", "rename", "saveSettings", "accountOrder", "providerEmail",
   "addTodo", "editTodo", "deleteTodo", "addTodoGroup", "editTodoGroup", "deleteTodoGroup",
   "addIssue", "editIssue", "deleteIssue", "restoreIssue", "addIssueGroup", "editIssueGroup", "deleteIssueGroup", "setIssueLabel", "deleteIssueLabel",

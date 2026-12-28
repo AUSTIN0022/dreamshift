@@ -56,7 +56,7 @@ import { Lightbox, isVideo, mediaSrc } from "./Lightbox.tsx";
 import { useRetrySrc } from "./mediaretry.ts";
 import { useModels } from "./Models.tsx";
 import { providerOf } from "./provideraccount.ts";
-import { creditBalance, isCreditOffer, limitOffers } from "./defaultModel.ts";
+import { creditBalance, isCreditOffer, limitOffers, taskPick } from "./defaultModel.ts";
 import { Md, StreamMd, ago, duration, kTok, tildify } from "./md.tsx";
 import { dayMonth } from "./ago.ts";
 import { MacCmd, NotRun, SiteLoginRequests } from "./Mac.tsx";
@@ -3506,9 +3506,7 @@ export const Chat = memo(function Chat(props: {
                       disabled={switchingTo !== null}
                       onClick={() => {
                         setSwitchingTo(p.id);
-                        const was = { provider: task.provider ?? "claude", model: task.model ?? "" };
-                        record(tr("Switched to {name}", { name: p.name ?? p.id }), () => api.setModel(task.id, was.provider, was.model));
-                        void api.setModel(task.id, p.id, "").catch((e) => {
+                        void api.setModel(task.id, p.id, "", taskPick(task)).catch((e) => {
                           setSwitchingTo(null);
                           flashNote((e as Error).message);
                         });
