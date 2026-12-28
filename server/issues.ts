@@ -725,7 +725,11 @@ export function updateGroup(actor: Actor, id: string, body: Record<string, unkno
   return g;
 }
 
-/** Removes a group; its issues stay, without a group (their keys stay as they are). */
+/** Removed groups, kept for Undo like removed issues (`removed`): the group with its id and the issues that were in
+ *  it, also the teammates' ones the person who removed it may no longer see. */
+const removedGroups = new Map<string, { group: Group; index: number; members: string[]; by: string; at: number }>();
+
+/** Removes a group; its issues stay, without a group (their keys stay as they are), and Undo can put it back (`restoreGroup`). */
 export function removeGroup(actor: Actor, id: string) {
   const f = load();
   const me = meOf(actor.person);
@@ -736,9 +740,39 @@ export function removeGroup(actor: Actor, id: string) {
     const others = f.issues.some((i) => i.group === id && i.creator !== me);
     if (others) throw new Error('Others have issues in this group: only the person who made it can remove it.');
   }
-  f.groups.splice(f.groups.indexOf(g), 1);
-  for (const i of f.issues) if (i.group === id) delete i.group;
+  const index = f.groups.indexOf(g);
+  f.groups.splice(index, 1);
+  const members: string[] = [];
+  for (const i of f.issues) if (i.group === id) delete i.group, members.push(i.id);
   save(f);
+  const now = Date.now();
+  for (const [k, r] of removedGroups) if (now - r.at > UNDO_MS) removedGroups.delete(k);
+  removedGroups.set(id, { group: { ...g }, index, members, by: me, at: now });
+}
+
+/** Puts a removed group back (Undo), with the same id, colour, key and sharing, at its place in the list; its issues that
+ *  are still without a group go back into it (one moved meanwhile stays where it is now). */
+export function restoreGroup(actor: Actor, id: string): Group {
+  const f = load();
+  const me = meOf(actor.person);
+  const kept = removedGroups.get(id);
+  if (!kept || kept.by !== me || Date.now() - kept.at > UNDO_MS) throw new Error('This group can no longer be put back.');
+  if (f.groups.some((x) => x.id === id)) throw new Error('This group is there already.');
+  const g = kept.group;
+  if (f.groups.some((x) => seesGroup(me, x) && x.name.toLowerCase() === g.name.toLowerCase())) throw new Error(`There is a group "${g.name}" already.`);
+  if (f.groups.length >= 60) throw new Error('At most 60 groups.');
+  const back = f.issues.filter((i) => !i.group && kept.members.includes(i.id));
+  agentGroupLabelRefusal(actor, back);
+  // Its key stays unless another group took it meanwhile: addGroupTo then makes a free one, and its issues keep the keys
+  // they have (as after a move, `findIssue` still finds them by those).
+  const made = addGroupTo(f, g.owner, g.name, { id, color: g.color, shared: g.shared, key: g.key });
+  f.groups.splice(f.groups.indexOf(made), 1);
+  f.groups.splice(Math.min(kept.index, f.groups.length), 0, made);
+  for (const i of back) i.group = id;
+  save(f);
+  removedGroups.delete(id);
+  for (const i of back) pushToCard(i);
+  return made;
 }
 
 const sameLabel = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
