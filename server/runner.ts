@@ -9380,7 +9380,7 @@ function startRun(taskId: string, job: WorkflowJob, gateNote: string) {
   const current = goals.find(g => g.tracking && g.id === job.id);
   // A Bot's wake-ups are always fresh (bots.ts): its memory is its folder, not the chat. A fixed Bot (a messenger chat)
   // has no folder: its routines stay the chat's own scheduled runs, only its goal checks run as the Bot.
-  const bot = standingBot(t) || current ? t.bot : undefined;
+  const bot = (standingBot(t) || current) ? t.bot : undefined;
   const fresh = (!!job.fresh || !!bot) && !t.incognito;
   let prompt = job.prompt + gateNote + quietNote(ownerName(t), getSettings(t.owner ?? null).quietFyi);
   // The nightly retro job is the nightly care run too (docs/care.md): its care steps go along, for the job's owner.
