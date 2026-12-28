@@ -21,7 +21,8 @@ test('POST /api/settings/name saves the person\'s own name; never an agent, neve
   assert.equal(getSettings(null).name, 'Kim');
   assert.equal((await callApi(LOCAL_CTX, 'POST', '/api/settings/name', { name: 'two\nlines' })).status, 400);
   assert.equal((await callApi(LOCAL_CTX, 'POST', '/api/settings/name', {})).status, 400);
-  assert.equal((await callApi({ ...LOCAL_CTX, via: 'task-1' }, 'POST', '/api/settings/name', { name: 'Agent' })).status, 403);
+  // A computer of one person: its agent may set the name (the setup chat saves it from its card); a shared server never.
+  assert.equal((await callApi({ ...LOCAL_CTX, via: 'task-1' }, 'POST', '/api/settings/name', { name: 'Kim' })).status, 200);
   assert.equal(getSettings(null).name, 'Kim');
 });
 
@@ -32,12 +33,19 @@ test('name, language and the rebrand reveal: the phone path and POST /api/settin
     assert.equal(getSettings(null)[key], value, phone);
     assert.equal((await callApi(LOCAL_CTX, 'POST', '/api/settings', { [key]: value })).status, 200, key);
   }
-  // Agents: refused for the name and the reveal on both routes, also with the tour's onboarded; the language is theirs too.
-  assert.equal((await callApi(agent, 'POST', '/api/settings', { name: 'Agent' })).status, 403);
-  assert.equal((await callApi(agent, 'POST', '/api/settings', { name: 'Agent', onboarded: true })).status, 403);
+  // Agents on a computer of one person: the name is theirs to set on every way (the routes, the tour's end, the setup's
+  // hello step); the rebrand reveal never.
+  assert.equal((await callApi(agent, 'POST', '/api/settings', { name: 'Robin' })).status, 200);
+  assert.equal((await callApi(agent, 'POST', '/api/settings', { name: 'Robin', onboarded: true })).status, 200);
+  assert.equal((await callApi(agent, 'POST', '/api/onboarding', { step: 'hello', action: 'done', value: 'Robin' })).status, 200);
+  assert.equal((await callApi(agent, 'POST', '/api/settings/brand-revealed', { revealed: false })).status, 403);
   assert.equal((await callApi(agent, 'POST', '/api/settings', { brandRevealed: false })).status, 403);
   assert.equal(getSettings(null).name, 'Robin');
   assert.equal(getSettings(null).brandRevealed, true);
+  // The hello step refuses a bad name with the settings' rule.
+  assert.equal((await callApi(LOCAL_CTX, 'POST', '/api/onboarding', { step: 'hello', action: 'done', value: 'two\nlines' })).status, 400);
+  // The phone path names its own field.
+  assert.match(((await callApi(LOCAL_CTX, 'POST', '/api/settings/brand-revealed', { revealed: 'yes' })).body as { error: string }).error, /^revealed must be/);
   // The same refusals: a language outside the list on both routes.
   const web = await callApi(LOCAL_CTX, 'POST', '/api/settings', { language: 'xx' });
   const phone = await callApi(LOCAL_CTX, 'POST', '/api/settings/language', { language: 'xx' });

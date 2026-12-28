@@ -98,7 +98,7 @@ const toggle = (key: 'smartOrder' | 'bots' | 'onlyMine' | 'sameTask' | 'quietFyi
   apply: (v) => (typeof v === 'boolean' ? saved(saveSettings({ [key]: v })) : refused(`${key} must be true or false`)),
 });
 /** Each person's own name and the rebrand reveal: the person, never an agent. */
-const NAME_PERSON_ONLY = 'Only the person changes their name.';
+const NAME_PERSON_ONLY = 'Only the person changes their name on a shared server: ask them to set it in Settings › Profile.';
 const REVEAL_PERSON_ONLY = 'Only the person completes the rebrand reveal.';
 const PERSONAL: Record<string, PersonalSetting> = {
   smartOrder: toggle('smartOrder'), bots: toggle('bots'), onlyMine: toggle('onlyMine'), sameTask: toggle('sameTask'), quietFyi: toggle('quietFyi'), fullContext: toggle('fullContext'),
@@ -125,12 +125,13 @@ const PERSONAL: Record<string, PersonalSetting> = {
   doneWindow: { fits: isText, apply: (v) => (DONE_WINDOWS.some((w) => w.id === v) ? saved(saveSettings({ doneWindow: doneWindowOf(v) })) : refused('doneWindow must be 1d, 7d, 14d or all')) },
   // The UI language (web/i18n.ts), the same one on every app.
   language: { fits: isText, apply: (v) => (v === 'en' || v === 'de' || v === 'es' || v === 'fr' ? saved(saveSettings({ language: languageOf(v) })) : refused('language must be en, de, es or fr')) },
-  // The person's own name (multiplayer: people.json, `setOwnName`): only the person, never an agent, also not their own
-  // (on a shared server a name is how people see each other).
+  // The person's own name (multiplayer: people.json, `setOwnName`). On a shared server a name is how people see each
+  // other: only the person, never an agent (also not their own). A computer of one person: its agents may set it (the
+  // setup chat saves the name from its card). Every way to the name comes here (saveOwnName).
   name: {
     fits: isText,
     apply: (v, ctx) => {
-      if (byAgent(ctx)) return refused(NAME_PERSON_ONLY, 403);
+      if (isMultiplayer() && byAgent(ctx)) return refused(NAME_PERSON_ONLY, 403);
       if (isMultiplayer() && !actingPerson(ctx)) return refused('You are not a person of this server.', 403);
       if (typeof v !== 'string' || !setOwnName(v)) return refused(NAME_RULE);
       broadcast({ type: 'me', ...(ctx.person ? { person: ctx.person } : {}) });
@@ -159,6 +160,8 @@ const PERSONAL: Record<string, PersonalSetting> = {
   },
 };
 const personalSetting = (key: string): PersonalSetting | undefined => (Object.hasOwn(PERSONAL, key) ? PERSONAL[key] : undefined);
+/** The person's own name, the same rule on every route (the settings routes, the setup tour's hello step). */
+export const saveOwnName = (name: unknown, ctx: Parameters<typeof ctxPerson>[0]): Saved => PERSONAL.name.apply(name, ctx);
 /** The phone apps' own paths for three of these (POST /api/settings/<path> {field}; mobile.ts allows them): the same
  *  entry of PERSONAL, answered with that one value. */
 const PHONE_PATHS: Record<string, { field: string; key: 'name' | 'language' | 'brandRevealed' }> = {
@@ -281,7 +284,10 @@ export function register(router: Router) {
       const { field, key } = PHONE_PATHS[parts[2]];
       const body = await readBody(req);
       const r = PERSONAL[key].apply(body[field], ctx);
-      return json(res, r.status, r.status === 200 ? { [key]: getSettings()[key] } : r.body);
+      if (r.status === 200) return json(res, 200, { [key]: getSettings()[key] });
+      // The entry names its key; this path's body names the field (brandRevealed is `revealed` here).
+      const error = (r.body as { error?: string }).error;
+      return json(res, r.status, field !== key && error ? { error: error.split(key).join(field) } : r.body);
     }
     // Settings › Sessions › "Task names in the app's language" on the phone apps (mobile.ts allows it): each person's own.
     if (parts[1] === 'settings' && parts[2] === 'names-in-app-language' && parts.length === 3 && method === 'POST') {
@@ -446,8 +452,9 @@ export function register(router: Router) {
         // sibling tools only ever reach chats of the same owner (server/projectcontext.ts), so it widens nothing.
         if (body.sidebar && typeof body.sidebar === 'object' && Object.keys(body).length === 1) return json(res, 200, saveSettings({ sidebar: sidebarOf(body.sidebar) }));
         if (typeof body.workingChip === 'boolean' && Object.keys(body).length === 1) return json(res, 200, saveSettings({ workingChip: body.workingChip }));
-        // The name with other keys (the tour's end sends it with `onboarded`): the same entry (PERSONAL.name); an empty
-        // one is no change there.
+        // The name with other keys (the tour's end sends it with `onboarded`): the same entry (PERSONAL.name). An empty
+        // name next to other keys is skipped (the tour sends one when the person typed none); alone it is refused above
+        // (400, NAME_RULE).
         if (typeof body.name === 'string') {
           if (body.name.trim()) {
             const r = PERSONAL.name.apply(body.name, ctx);
