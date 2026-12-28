@@ -624,6 +624,7 @@ export const ES_APP: Record<string, string> = {
   "Warning about {name}": "Aviso sobre {name}",
   "Next time: {key} {say}": "La próxima vez: {key} {say}",
   "Drag to resize · double-click resets · ← → when focused": "Arrastra para cambiar tamaño · doble clic restablece · ← → con foco",
+  "Drag to resize · click hides the sidebar · ⌘B": "Arrastra para cambiar tamaño · clic oculta la barra lateral · ⌘B",
   "More for {label}": "Más para {label}",
   "Accessibility": "Accesibilidad",
   "Dreamshift pastes dictated text into other apps.": "Dreamshift pega el texto dictado en otras apps.",
