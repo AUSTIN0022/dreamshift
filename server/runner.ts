@@ -1617,9 +1617,11 @@ export function sessionHooks(task: Task, fresh: boolean, here: boolean): Options
   return { ...(chat ?? {}), ...(steps ? { UserPromptSubmit: steps, PostToolUse: overlapHooks(task.id) } : {}), ...(pre.length ? { PreToolUse: pre } : {}) };
 }
 
-/** A note waiting for a working agent (overlap.ts `tell`) after its next tool call. */
+/** A note waiting for a working agent (overlap.ts `tell`) after its next tool call. A subagent's tool call (`agent_id`)
+ *  leaves it for the main agent. */
 function overlapHooks(taskId: string): NonNullable<Options['hooks']>['PostToolUse'] {
-  return [{ hooks: [async () => {
+  return [{ hooks: [async (input) => {
+    if ((input as { agent_id?: string }).agent_id) return {};
     const note = takeNotes(taskId);
     return note ? { hookSpecificOutput: { hookEventName: 'PostToolUse' as const, additionalContext: note } } : {};
   }] }];
@@ -2313,7 +2315,7 @@ async function runTurn(task0: Task, text: string, mode: Mode, by: UserBy, askId?
   const command = !!run.commandOnly;
   const answers = (fromPerson || (by === 'system' && !!askId)) && !redelivered && !explain && !command;
   const note = answers ? markAnswered(task.id, askId, who, by === 'person' ? ownText(task.id, evIds, text) : null, evIds[0]) : '';
-  // Notes Dreamshift kept for this turn (a part split off while the agent was idle).
+  // Notes Dreamshift kept for this turn (overlap.ts `tell`: what the agent did not take at a step of its last turn).
   const kept = command ? [] : getTask(task.id)?.notes ?? [];
   if (kept.length) updateTask(task.id, { notes: [] });
   // A system message (a scheduled run, a reminder) answers no card: the agent hears which card still waits.

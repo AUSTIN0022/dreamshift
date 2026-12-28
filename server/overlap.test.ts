@@ -143,7 +143,7 @@ test('two people change the same file on their own branches: both agents hear it
   edit(a.id, path.join(annTree, 'server/vault.ts'));
   edit(b.id, path.join(bobTree, 'server/vault.ts'));
   assert.equal(o.checkOverlaps(), 1);
-  // Ann's agent works: the note waits for its next tool call (the hook); Bob's is idle: it waits in his chat's notes.
+  // Both notes wait in the chats' saved notes: Ann's working agent takes hers at its next tool call (the hook), Bob's with his next turn.
   const forAnn = o.takeNotes(a.id);
   assert.match(posix(forAnn), new RegExp(`The chat ${b.id} “Vault token cleanup” \\(Bob's chat\\) also changed server/vault.ts in repo`));
   assert.match(forAnn, /read_chat with taskId/);
