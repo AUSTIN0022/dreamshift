@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { scrubSecrets } from './secretmask.ts';
+import { HOME_DIRS, scrubSecrets } from './secretmask.ts';
 import { stderrTail } from './stderrtail.ts';
 
 test('keys by their prefix and a Bearer value are hidden, other text stays', () => {
@@ -43,4 +43,9 @@ test('a long text without secrets is masked in linear time', () => {
   const t = performance.now();
   assert.equal(scrubSecrets(long), long);
   assert.ok(performance.now() - t < 500, `took ${Math.round(performance.now() - t)} ms`);
+});
+
+test('one home-folder mask: a folder path and a home in a text keep no name', () => {
+  assert.equal('/home/alice/proj'.replace(HOME_DIRS, '~'), '~/proj');
+  assert.equal('at /Users/bob/x.ts and C:\\Users\\Alice Smith\\app'.replace(HOME_DIRS, '~'), 'at ~/x.ts and ~\\app');
 });
