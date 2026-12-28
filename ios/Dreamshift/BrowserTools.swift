@@ -63,8 +63,8 @@ enum PreviewAddress {
         if s.hasPrefix("/") || s.hasPrefix("~/") { return nil }
         guard let address = Omnibox.addressOrSearch(s) else { return nil }
         if !Omnibox.looksLikeUrl(s) { return address } // a search page
-        // A pasted address with a space ("https://example.com/?q=a b"): %20, as a browser does.
-        guard let url = URL(string: address.replacing(#/\s/#, with: "%20")), url.user == nil, url.password == nil, let host = url.host, !host.isEmpty else { return nil }
+        // URL(string:) encodes what a pasted address may hold ("?q=a b": %20), as a browser does (iOS 17).
+        guard let url = URL(string: address), url.user == nil, url.password == nil, let host = url.host, !host.isEmpty else { return nil }
         return url.absoluteString
     }
 }
