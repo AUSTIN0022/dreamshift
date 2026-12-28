@@ -387,6 +387,21 @@ function ChatLogo({ id }: { id: "whatsapp" | "telegram" | "slack" | "discord" | 
 /** The project of Dreamshift's fixed Bots in the sidebar's Bots view (an id, kept in English like All Bots' group). */
 const PERSONAL_PROJECT = "Personal"; // i18n-ignore: an id, shown with tr()
 
+/** Fallback Bot profile for Dreamshift's fixed Bots when GET /api/bots does not list them (e.g. an old assistant chat after /new). */
+function fixedBotFallback(t: Pick<Task, "channel" | "createdAt">): BotStats["bot"] {
+  const def = fixedBotDefault(t.channel ?? "");
+  return {
+    name: tr(def.name),
+    face: def.face,
+    job: tr(def.job),
+    budget: 0,
+    level: 1 as const,
+    dir: "",
+    since: t.createdAt,
+    spends: [],
+  };
+}
+
 declare global {
   interface Window {
     dreamshiftFirstList?: { at: number; me: Promise<unknown>; tasks: Promise<unknown> };
@@ -410,19 +425,22 @@ export function App() {
   // Side chats (web/sidechats.ts) are tabs of their main task: its row stands for them.
   // GET /api/bots: every Bot's stats, Dreamshift's fixed Bots (the assistant, the Inbox manager) with `channel`.
   const [bots, setBots] = useState<BotStats[]>([]);
+  // The UI language (web/i18n.ts): English or German, each person's own.
+  const [lang] = useLang();
   // Dreamshift's fixed Bots have a row only while they work or need the person, like every Bot (web/view.ts
-  // fixedBotListed), with the name and face Bots shows; their chats are hidden tasks otherwise.
+  // fixedBotListed), with the name and face Bots shows; their chats are hidden tasks otherwise. An old assistant
+  // chat after /new is no longer in GET /api/bots, so it falls back to the assistant's default name and face.
   const tasks = useSharedList(useMemo(() => {
     const fixed = new Map(bots.filter((b) => b.channel).map((b) => [b.id, b]));
     const now = Date.now();
     return forLists(
       tasksAll.flatMap((t) => {
         if (!t.channel || (t.channel === "inbox" && t.listed)) return [t];
-        const b = fixed.get(t.id);
-        return b && t.status !== "archived" && fixedBotListed(t, now) ? [{ ...t, bot: { ...b.bot, company: "Personal" } }] : []; // i18n-ignore: a project id
+        const b = fixed.get(t.id)?.bot ?? (t.channel === "whatsapp" ? { ...fixedBotFallback(t), ...(t.bot ?? {}) } : undefined);
+        return b && t.status !== "archived" && fixedBotListed(t, now) ? [{ ...t, bot: { ...b, company: "Personal" } }] : []; // i18n-ignore: a project id
       }),
     );
-  }, [tasksAll, bots]));
+  }, [tasksAll, bots, lang]));
   const countSides = useMemo(() => sideChatCounts(tasksAll), [tasksAll]);
   const allById = useMemo(() => new Map(tasksAll.map((t) => [t.id, t])), [tasksAll]);
   // An Inbox row's mark (InboxList `markOf`): the session's own row mark once the person wrote to it (`listed`), the same
@@ -840,8 +858,6 @@ export function App() {
   const [brandRevealed, setBrandRevealed] = useState<boolean | null>(null);
   const [brandOverride, setBrandOverride] = useState<BrandOverride | null>(() => parseBrandOverride(window.location.search));
   const [setupForced, setSetupForced] = useState(false);
-  // The UI language (web/i18n.ts): English or German, each person's own.
-  const [lang] = useLang();
   const themeChoice = useThemePref();
   const changeLanguage = useCallback((next: Lang) => {
     const was = getLang();
@@ -3215,17 +3231,7 @@ export function App() {
     if (!task) return null;
     if (!isFixedBot) return task;
     // The server's (GET /api/bots); until it answers, the same default (task.bot holds only what the person changed).
-    const def = fixedBotDefault(task.channel ?? "");
-    const baseBot = fixedBotStats?.bot ?? {
-      name: tr(def.name),
-      face: def.face,
-      job: tr(def.job),
-      budget: 0,
-      level: 1 as const,
-      dir: "",
-      since: task.createdAt,
-      spends: [],
-    };
+    const baseBot = fixedBotStats?.bot ?? fixedBotFallback(task);
     return { ...task, bot: { ...baseBot, ...(task.bot ?? {}) } };
   }, [task, isFixedBot, fixedBotStats, tr]);
   const botId = botTask?.bot ? botTask.id : null;
