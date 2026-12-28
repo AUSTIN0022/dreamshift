@@ -2890,7 +2890,7 @@ function syncWatchers() {
       const plan = watch.watchPlan(list, current, { localRuns: !!LOCAL_BESIDE });
       const want = new Set(plan.map((e) => e.id));
       for (const id of [...watchers.keys()]) if (!want.has(id)) await stopWatcher(id);
-      for (const e of plan) if (!watchers.has(e.id)) await startWatcher(e);
+      for (const e of plan) if (!watchers.has(e.id)) await startWatcher(e).catch((err) => console.log('[watch]', err?.message || err));
     } catch (err) {
       console.log('[watch]', err?.message || err);
     } finally {
@@ -2902,9 +2902,9 @@ function syncWatchers() {
 async function startWatcher(e) {
   const state = e.mesh && mesh.stateDir(app.getPath('userData'), e.mesh.control);
   const bin = e.mesh && mesh.helperPath(__dirname);
-  // No node there (never joined from this app, or removed by hand): nothing to watch without a new join code. No slot
-  // either, so a later sync (after the join) starts it.
-  if (e.mesh && (!bin || !mesh.hasNode(state) || joining)) return;
+  // Not once a switch began. No node there (never joined from this app, or removed by hand): nothing to watch without
+  // a new join code. No slot either, so a later sync (after the join) starts it.
+  if (watchersOff() || (e.mesh && (!bin || !mesh.hasNode(state) || joining))) return;
   const slot = { id: e.id, watcher: null, node: null, stopped: false };
   watchers.set(e.id, slot);
   let base = e.id === 'local' ? server.DEFAULT_URL : e.url;
