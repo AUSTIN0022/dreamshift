@@ -131,7 +131,7 @@ test('demo To-dos labels, groups, delete and restore follow the server', () => {
   post(s, '/api/issues/labels', { name: 'Letters' });
   post(s, '/api/issues/labels', { name: 'letters', was: 'post' });
   // Onto a tag there already: its own spelling, once.
-  assert.deepEqual(s.issues.find((i) => i.id === 'i-CO-9')!.labels.filter((l) => l.toLowerCase() === 'letters'), ['Letters']);
+  assert.deepEqual(s.issues.find((i) => i.id === 'i-CO-9')!.labels.filter((l: string) => l.toLowerCase() === 'letters'), ['Letters']);
   handle(s, 'DELETE', '/api/issues/labels/in%20person', null, NOW);
   assert.ok(s.issues.every((i) => !i.labels.includes('in person')));
 
