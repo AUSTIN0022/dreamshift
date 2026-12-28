@@ -1741,11 +1741,18 @@
      "provider": "or",
      "id": "vendor/model-11",
      "label": "Model 11"
+    },
+    {
+     "kind": "model",
+     "provider": "claude",
+     "id": "vendor",
+     "label": "Use “vendor”",
+     "typed": true
     }
    ]
   },
   {
-   "name": "search: a typed id on the provider in view (not Claude)",
+   "name": "search: a typed id on the provider in view",
    "input": {
     "models": [
      {
@@ -1894,7 +1901,7 @@
    ]
   },
   {
-   "name": "search: no typed id on Claude",
+   "name": "search: a typed id on Claude too (#6011: a model only some accounts may use)",
    "input": {
     "models": [
      {
@@ -2032,7 +2039,15 @@
      "model": "opus"
     }
    },
-   "rows": []
+   "rows": [
+    {
+     "kind": "model",
+     "provider": "claude",
+     "id": "my-model-x",
+     "label": "Use “my-model-x”",
+     "typed": true
+    }
+   ]
   },
   {
    "name": "search: Automatic when offered and it matches",
