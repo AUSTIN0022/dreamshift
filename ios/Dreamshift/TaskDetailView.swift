@@ -2776,13 +2776,15 @@ struct TaskChat: View {
         let s = store
         if let side = task, side.sideOf != nil { archiveSide(side); return }
         let note = task?.isStandingBot == true ? tr("Back in Bots") : task?.isWorkflow == true ? tr("Back in Scheduled") : tr("Archived")
+        // Undo needs the chat's state from before; without it (not loaded yet) the archive goes out without an Undo.
+        let undo: (() -> Void)? = task.map { t in { Task { await s.undoArchive(t) } } }
         Haptics.decide()
         Task { await s.run(id, "archive") }
         if next != nil {
-            decided(note) { Task { await s.run(id, "unarchive") } }
+            decided(note, undo: undo)
             return
         }
-        s.show(note, undo: { Task { await s.run(id, "unarchive") } }, reopen: id, icon: "archivebox")
+        s.show(note, undo: undo, reopen: id, icon: "archivebox")
         close()
     }
 
@@ -4343,7 +4345,7 @@ private extension TaskChat {
         Task {
             guard await store.run(side.id, "archive"), current == store.pairing else { return }
             if visible, taskId == side.id, let parent = side.sideOf { openTask(parent) }
-            store.show(tr("Archived"), undo: { Task { await store.run(side.id, "unarchive") } }, reopen: side.id, icon: "archivebox")
+            store.show(tr("Archived"), undo: { Task { await store.undoArchive(side) } }, reopen: side.id, icon: "archivebox")
         }
     }
 
