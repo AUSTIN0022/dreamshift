@@ -525,13 +525,23 @@ function skips(task: Pick<Task, 'providerRetryAt'>, id: string): boolean {
 }
 
 /** Where a task that moves because of a limit goes back to: the subscription it was on first (kept across hops); none
- *  when it moves back there now. */
+ *  when it moves back there now. `until`: the time the caller knows (the limit's reset, a failed turn's cooldown). */
 export function backOf(task: Task, from: Provider, to: Provider, until?: number): Task['limitFrom'] {
   // The task's model belongs to `from` only while the task is still on it: one that moved meanwhile (returnFromLimit
   // while a limited turn ended) holds the other provider's model, and Codex then got a Claude model on every return.
   const model = (task.provider || 'claude') === from.id ? task.model : fitModel(from, '');
-  const first = task.limitFrom ?? (autoSwitchOf(from, task.owner ?? null) && task.providerRetryAt?.[from.id] !== null ? { provider: from.id, model, ...(until ? { until } : {}) } : null);
+  const at = returnAt(task, from, until);
+  const first = task.limitFrom ?? (autoSwitchOf(from, task.owner ?? null) && task.providerRetryAt?.[from.id] !== null ? { provider: from.id, model, ...(at ? { until: at } : {}) } : null);
   return first && first.provider !== to.id && !blocksReloginProvider(task, getProvider(first.provider)) ? first : null;
+}
+
+/** When a task that leaves `from` may go back to it (limitFrom.until), the one rule for every move (#7658): this
+ *  computer's one Claude login has room again only after a time (wayUp), the one the caller knows, else the reset the
+ *  limit told, else an hour. A wait for an expired or missing login is no usage limit: none, it does not go back by
+ *  itself. Servers and other providers need no time: moveUp asks them. */
+function returnAt(task: Task, from: Provider, until?: number): number | undefined {
+  if (from.kind !== 'claude' || isServer()) return undefined;
+  return until ?? (task.limitLogin || task.limitNoModel ? undefined : task.limitResetsAt ?? Date.now() + 3_600_000);
 }
 
 /** A model that `p` can run: a Claude model kept for Codex or Antigravity (an older limit race stored one) becomes the
@@ -6475,7 +6485,7 @@ async function settleTurn(taskId: string, run: Run) {
       if (to) {
         const model = await modelOn(to, cur);
         if (turnSuperseded(taskId, run)) return;
-        const back = backOf(cur, from, to, from.kind === 'claude' && !isServer() ? until : undefined);
+        const back = backOf(cur, from, to, until);
         updateTask(taskId, { provider: to.id === 'claude' ? undefined : to.id, model, limitResetsAt: null, limitFrom: back ?? null });
         // Back up once the limit it left is over (moveUp checks it has room); the 30 s tick still catches an earlier one.
         if (back) wakeAt(taskId, { reason: 'return', at: until });
