@@ -113,8 +113,9 @@ export async function managerRound(person: string | null, now = Date.now()): Pro
     const d = readInbox(person);
     const cur = d.manager ? getTask(d.manager) : undefined;
     if (cur && busy(cur)) return [];
-    // A round whose turn never reported its end (a restart): its conversations count as looked at once it is idle.
-    if (d.managerBatch?.length && (!cur || !busy(cur))) endBatch(person, now);
+    // A round still open once it is idle (its turn stopped at a usage limit, or never reported its end: a restart).
+    if (d.managerBatch?.length) managerTurnEnded(person, now);
+    if (cur && now < restsUntil(cur)) return [];
     const queue = managerQueue(readInbox(person), now);
     if (!queue.length) return [];
     const task = await ensureManager(person);
@@ -150,13 +151,26 @@ export function stopManager(person: string | null) {
   const id = managerTaskId(person);
   const t = id ? getTask(id) : undefined;
   if (t && busy(t)) stop(t.id);
-  managerTurnEnded(person);
+  endBatch(person);
 }
 
-/** The manager's turn ended (runner.ts afterTurn): its round is done. */
-export function managerTurnEnded(person: string | null) {
+/** The manager's turn stopped before it worked through its round: an error or a usage limit (or a stop the app handles
+ *  as one; `stuckReason`), or a Stop. */
+const didNotWork = (t: Task | undefined) => !!t && (!!stuckReason(t) || t.pending === 'stopped');
+
+/** No round before the usage limit resets, else for an hour after the error or limit (as runner.ts waits when no reset
+ *  is known). */
+function restsUntil(t: Task): number {
+  const stuck = stuckReason(t);
+  return !stuck ? 0 : t.pending === 'limit' && t.limitResetsAt ? t.limitResetsAt : stuck.since + 3_600_000;
+}
+
+/** The manager's turn ended (runner.ts afterTurn, or the next round once it is idle): its round is done. Its
+ *  conversations count as looked at only when the turn worked through them; else they go back into the queue. */
+export function managerTurnEnded(person: string | null, now = Date.now()) {
   try {
-    endBatch(person);
+    const id = managerTaskId(person);
+    endBatch(person, now, !didNotWork(id ? getTask(id) : undefined));
   } catch (e) {
     console.error(`[inbox-manager] ${person ?? 'this computer'}: ${(e as Error).message}`);
   }
