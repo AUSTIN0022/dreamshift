@@ -9,6 +9,7 @@ import { isTyping, escUsed } from "./typing.ts";
 import { matches } from "./search.ts";
 import { parseDay } from "./calendar.ts";
 import { uiLocale, useT } from "./i18n.ts";
+import { dayMonth } from "./ago.ts";
 import { Empty, Segmented, Select, Badge, Button, Skeleton, SkeletonRows, SearchField, SearchEmpty, Highlight } from "./ui.tsx";
 import { Input } from "./components/ui/input.tsx";
 import { Textarea } from "./components/ui/textarea.tsx";
@@ -258,12 +259,8 @@ export function MemoryPage({ flash }: { flash: (text: string) => void }) {
  *  which shows the day before west of UTC; else the file's time. */
 const noteDay = (note: MemoryNoteMeta) => (note.updated ? (parseDay(note.updated) ?? new Date(note.updated)) : new Date(note.mtimeMs));
 
-/** A note's day, short for a long list: "12 Dec", with the year only when it is not this year. */
-function shortDay(d: Date): string {
-  if (Number.isNaN(d.getTime())) return "";
-  const thisYear = d.getFullYear() === new Date().getFullYear();
-  return d.toLocaleDateString(uiLocale(), thisYear ? { day: "numeric", month: "short" } : { day: "numeric", month: "short", year: "numeric" });
-}
+/** A note's day, short for a long list: "12 Dec", with the year only when it is not this year (dayMonth). */
+const shortDay = (d: Date) => (Number.isNaN(d.getTime()) ? "" : dayMonth(d.getTime(), Date.now()));
 
 function NoteRow({ note, query, open, onToggle, onForget, onSaved, flash }: { note: MemoryNoteMeta; query: string; open: boolean; onToggle: () => void; onForget: () => void; onSaved: () => void; flash: (t: string) => void }) {
   const tr = useT();
