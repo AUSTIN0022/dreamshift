@@ -292,8 +292,8 @@ function pick(obj: Record<string, unknown>, dotted: string): unknown {
   return dotted.split('.').reduce<unknown>((v, k) => (v && typeof v === 'object' ? (v as Record<string, unknown>)[k] : undefined), obj);
 }
 
-/** A sender's own JSON as a task: what happened as the title, the payload itself (API links and account pages left
- *  out, cut to size) as the text. It stays untrusted input like any other webhook text. */
+/** A sender's own JSON as a task: what happened as the title, the payload itself (API links, account and repository
+ *  pages left out, cut to size) as the text. It stays untrusted input like any other webhook text. */
 function eventPayload(obj: Record<string, unknown>, ev: WebhookEvent): WebhookPayload {
   const action = pick(obj, 'action') ?? pick(obj, 'data.action');
   const subject = SUBJECTS.map((p) => pick(obj, p)).find((v) => typeof v === 'string' && v.trim());
@@ -301,8 +301,10 @@ function eventPayload(obj: Record<string, unknown>, ev: WebhookEvent): WebhookPa
   // GitHub repeats dozens of API links in every object (`*_url`, and `url` on api.github.com); the web link (GitHub's
   // `html_url`, Sentry's `web_url`) is the one worth reading. CI payloads (`workflow_run`, `check_run`, `check_suite`)
   // list `pull_requests[]` with only an API `url` and no `html_url`, so turn that PR link into its web link before
-  // dropping the rest of `api.github.com`. An account's page is left out too: every delivery names who sent it, so
-  // that link would send it into any task that once printed it (taskForLinks).
+  // dropping the rest of `api.github.com`. An account's page (next to `login`) and a repository's page (next to
+  // `full_name`) are left out too: every delivery names who sent it and the repository it is about, so that link would
+  // send it into any task that once printed it (taskForLinks), such as one that cloned the repository. The repository's
+  // website (`homepage`) is no link field, so it routes nothing either.
   const subjectLinks: string[] = [];
   // Sentry puts what the site's own client sent (`contexts`, `request`) inside `data.event`: only a link directly on
   // `data` or on the object one level below it (`data.event`, `data.issue`) names the alert.
@@ -318,7 +320,7 @@ function eventPayload(obj: Record<string, unknown>, ev: WebhookEvent): WebhookPa
         if (pr) return (subjectLinks.push(`https://github.com/${pr[1]}/pull/${pr[2]}`), subjectLinks.at(-1));
       }
       if (typeof v === 'string' && v.startsWith('https://api.github.com/')) return undefined;
-      if (k === 'html_url' && typeof this.login === 'string') return undefined;
+      if (k === 'html_url' && (typeof this.login === 'string' || typeof this.full_name === 'string')) return undefined;
       if (typeof v === 'string' && linkField(k) && (!own || own.includes(this))) subjectLinks.push(v);
       return v;
     },

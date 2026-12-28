@@ -660,6 +660,27 @@ test('a delivery goes to the open task whose agent produced one of its links', a
   store.flushTasks(); // before after() removes the data folder
 });
 
+test("a GitHub delivery whose only link is its repository's page or website starts a task of its own", async () => {
+  const store = await import('./store.ts');
+  const mk = (title: string) => store.createTask({ prompt: title, cwd: tmpDir, model: 'sonnet', title }).id;
+  const repo = 'https://github.com/acme/shop';
+  store.addEvent(mk('clone'), { kind: 'assistant', text: `Cloned ${repo} into ./shop.` });
+  store.addEvent(mk('docs'), { kind: 'tool', name: 'Read', summary: 'README.md', input: 'README.md', result: 'Website: https://shop.example.com/' });
+  const pr7 = mk('PR 7');
+  store.addEvent(pr7, { kind: 'assistant', text: `Opened ${repo}/pull/7` });
+  // As GitHub sends it: every delivery repeats the repository, with its page and its website.
+  const repository = { full_name: 'acme/shop', html_url: repo, homepage: 'https://shop.example.com' };
+  const route = (event: string, body: object) => {
+    const p = webhooks.parseWebhookPayload(JSON.stringify({ ...body, repository }), 'application/json', { sender: 'GitHub', event });
+    assert.ok(p.ok);
+    return webhooks.taskForLinks(null, webhooks.routeLinks(p.payload));
+  };
+  assert.equal(route('check_suite', { action: 'completed', check_suite: { conclusion: 'failure', pull_requests: [] } }), null);
+  assert.equal(route('issues', { action: 'opened', issue: { number: 77, title: 'Login', html_url: `${repo}/issues/77` } }), null);
+  assert.deepEqual(route('pull_request_review', { action: 'submitted', review: { html_url: `${repo}/pull/7#pullrequestreview-9` }, pull_request: { html_url: `${repo}/pull/7` } }), { taskId: pr7, link: `${repo}/pull/7` });
+  store.flushTasks(); // before after() removes the data folder
+});
+
 test('webhook base: a request through the phone listener is told apart (its address is not the web address)', () => {
   const at = (localPort: number) => ({ socket: { localPort }, headers: {} }) as unknown as import('node:http').IncomingMessage;
   assert.equal(routes.viaPhoneListener(at(5272)), true);
