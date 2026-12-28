@@ -61,7 +61,7 @@
       "ShareLink"
     ],
     "decision": "Main interface review 2026-12-16, exc-share-secret / chat.share",
-    "review": "2026-12-19 (#5491): only how the phone's local browser loads pages changed; the share sheet, the system share targets and what the desktop does are unchanged."
+    "review": "2026-12-19 (phone local browser): only how the phone's local browser loads pages changed; the share sheet, the system share targets and what the desktop does are unchanged."
   },
   "interface.approval.connector": {
     "on": [
@@ -96,7 +96,7 @@
       "SmsRetriever"
     ],
     "decision": "Main interface review 2026-12-16, exc-phone-keys / approval.sms",
-    "review": "2026-12-19 (#5612): SmsConsent on Android rebinds its launcher across MainActivity recreation; which devices receive, sign or approve SMS codes is unchanged."
+    "review": "2026-12-19 (Android SMS consent): SmsConsent on Android rebinds its launcher across MainActivity recreation; which devices receive, sign or approve SMS codes is unchanged."
   },
   "interface.approval.mac": {
     "on": [
@@ -153,7 +153,7 @@
       "todosBeside"
     ],
     "decision": "Parity closeout 2026-12-17, exc-todos-beside",
-    "review": "2026-12-27 (App.tsx audit cleanup): only the comment on reopenSettings, which now also covers the account dialog and the Models page, says the page never closes beside the chat; no to-do split view changed on any client. 2026-12-20 (open-path): a file path in the chat opens in the local browser beside the chat on web, iPhone and Android alike; no to-do split view changed on any client."
+    "review": "2026-12-27 (App.tsx audit cleanup): only the comment on reopenSettings, which now also covers the account dialog and the Models page, says the page never closes beside the chat; no to-do split view changed on any client."
   },
   "settings.passwords.bind-key": {
     "on": [
@@ -195,7 +195,7 @@
       "PairPhone"
     ],
     "decision": "TAS-298 Tailscale removal 2026-12-17: ⇧I Phone app QR dialog stays computer-only for the Taskdesk network phone join code; phones add another phone in Settings › Environments › Taskdesk network",
-    "review": "2026-12-28 (#8457): only the Escape handling in web/App.tsx and web/Environments.tsx changed (escUsed); GET /api/mobile/pair and the ⇧I QR dialog are unchanged, and phones still add another phone in Settings › Environments › Add › Add phone."
+    "review": "2026-12-28 (Escape handling): only the Escape handling in web/App.tsx and web/Environments.tsx changed (escUsed); GET /api/mobile/pair and the ⇧I QR dialog are unchanged, and phones still add another phone in Settings › Environments › Add › Add phone."
   },
   "settings.places.disconnect-web": {
     "on": [
@@ -226,7 +226,7 @@
       "ActivityView"
     ],
     "decision": "Previously approved in settings.actions.json at 1d3cab0e2",
-    "review": "2026-12-19 (#5491): only how the phone's local browser loads pages changed; the share sheet, the system share targets and the computer's copy are unchanged."
+    "review": "2026-12-19 (phone local browser): only how the phone's local browser loads pages changed; the share sheet, the system share targets and the computer's copy are unchanged."
   },
   "settings.places.leave-demo": {
     "on": [
