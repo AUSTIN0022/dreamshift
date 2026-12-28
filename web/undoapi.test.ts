@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { history, undoLast } from "./undo.ts";
 import { readdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { AT_CLICK, NO_STEP, UNDO_TABLE, withUndo } from "./undoapi.ts";
+import { AT_CLICK, NO_STEP, SNIPPETS_CHANGED, UNDO_TABLE, withUndo } from "./undoapi.ts";
 
 const calls: string[] = [];
 const raw = {
@@ -125,4 +125,21 @@ test("every change call the web makes has an undo step", () => {
   const missing = [...used].filter((n) => changes.has(n) && !known.has(n));
   assert.deepEqual(missing, [], `no undo step for: ${missing.join(", ")} (add it to UNDO_TABLE, AT_CLICK or NO_STEP in undoapi.ts)`);
   for (const n of AT_CLICK) assert.ok(!(n in UNDO_TABLE), `${n} is in AT_CLICK and in UNDO_TABLE: it would record twice`);
+});
+
+test("undoing a snippet change tells the Snippets page and picker to reload (#8608)", async () => {
+  history.clear();
+  let reloads = 0;
+  const target = new EventTarget();
+  target.addEventListener(SNIPPETS_CHANGED, () => reloads++);
+  const was = (globalThis as { window?: unknown }).window;
+  (globalThis as { window?: unknown }).window = target;
+  try {
+    const snipApi = withUndo({ ...raw, deleteSnippet: async (id: string) => ({ snippet: { id, name: "Thanks", body: "Thank you!" } }), saveSnippet: async (b: { id?: string }) => ({ snippet: b, before: null }) });
+    await snipApi.deleteSnippet("s1");
+    assert.equal((await undoLast()).ok, true);
+    assert.equal(reloads, 1);
+  } finally {
+    (globalThis as { window?: unknown }).window = was;
+  }
 });
