@@ -117,7 +117,7 @@ import { cachedClaudeSubPct, limitIsAccountWide, limitStops, noteRateLimit } fro
 import { MAC, MIRROR, sendUploads, type Place, type PlaceSecrets, agentSocket, sq, fetchFiles, getPlace, isMacPlace, isRemote, prepareFolder, remoteCwd, remoteHome, remoteAgent, remoteSpawner, sshGate, sshRun, syncMemory, syncMirror } from './places.ts';
 import { serverLabel } from './servername.ts';
 import { MAC_PLACE, macAgentProblem, macCwd, macPlace, macSpawner, prepareMacFolder, sendUploadsToMac } from './macplace.ts';
-import { highMemoryPressure, MEMORY_WAIT, busyReason, decide, macRoom, placementDeps, serverNeed, startLoadSampler, waitText, type Decision as PlaceDecision } from './placement.ts';
+import { highMemoryPressure, MEMORY_WAIT, BROWSER_NEED, busyReason, decide, macRoom, placementDeps, serverNeed, startLoadSampler, waitText, type Decision as PlaceDecision } from './placement.ts';
 import { Codex, type ThreadEvent, type ThreadOptions } from '@openai/codex-sdk';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { SessionState, canSteer, claudeSessionEvents, steerDecision } from './sessionstate.ts';
@@ -875,8 +875,15 @@ export async function placeDecision(task: Task, text: string): Promise<PlaceDeci
   const work = await placementDeps.work(person, task, folder, getEvents(task.id));
   if (placing.get(task.id) !== attempt) return null;
   const provider = getProvider(task.provider);
-  const need = serverNeed(task, folder, runsElsewhere(provider), text, work, macAgentProblem(provider, person));
-  const d = decide(mode, busy, noRoom, need, task.placeWait ? Date.now() - task.placeWait.since : 0);
+  let need = serverNeed(task, folder, runsElsewhere(provider), work, macAgentProblem(provider, person));
+  const waited = task.placeWait ? Date.now() - task.placeWait.since : 0;
+  let d = decide(mode, busy, noRoom, need, waited);
+  // Browser work, in any language: the small model is asked only when the turn would leave the server (#7062).
+  if (d.where !== 'server' && (await placementDeps.browser(task, text))) {
+    need = BROWSER_NEED;
+    d = decide(mode, busy, noRoom, need, waited);
+  }
+  if (placing.get(task.id) !== attempt) return null;
   // It would have gone to the computer (the server is busy, or the person prefers the computer) but must stay: say
   // why in the task, once per reason, so nobody wonders why the server stays full.
   if (need && d.where === 'server' && (busy || mode === 'prefer')) noteStay(task.id, need);
