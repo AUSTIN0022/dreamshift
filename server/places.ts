@@ -11,6 +11,7 @@ import { execFile, execFileSync, spawn } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
 import type { SpawnOptions, SpawnedProcess } from '@anthropic-ai/claude-agent-sdk';
 import { DATA_DIR } from './store.ts';
+import { isMultiplayer } from './people.ts';
 import { setAside } from './setaside.ts';
 import { slug as folderSlug } from './folderpick.ts';
 import { placeGhToken } from './accounts.ts';
@@ -18,7 +19,7 @@ import { hubName, isServer } from './mode.ts';
 import { currentPerson, personDir } from './settings.ts';
 import { serverLabel } from './servername.ts';
 import { uploadMayGo, writeUnique } from './routes/media.ts';
-import { uploadCopyName, uploadPaths } from './uploadpaths.ts';
+import { downloadProfile, uploadCopyName, uploadPaths } from './uploadpaths.ts';
 import { taskVoiceFiles } from './voice.ts';
 import { clip } from '../web/imagerefs.ts';
 
@@ -504,33 +505,50 @@ export async function fetchFiles(p: Place, files: string[], taskId: string, pers
 }
 
 /**
- * Files dropped into a message for a chat on another machine (an SSH place, the person's computer): the session there
- * cannot read this server's uploads folder, so each upload the message names (one the writers may pass on) and each
- * voice recording of this task is copied to that machine's ~/tmp/taskdesk-uploads and the message points there. Only
- * the transport differs: `copy` runs `script` there with the file on its stdin and throws when that failed. A file that
- * cannot be copied keeps its path (the agent then says it cannot read it).
+ * The server's files a message names that its session may get: uploads (one the writers may pass on), downloads of the
+ * server browser (the downloads chip's "Send to agent"; in multiplayer only from the owner's or a writer's own profile
+ * folder, browserdownloads.ts saves one per profile, the person's id) and this task's own voice recordings. The one
+ * selection for every copy: to an SSH place, the person's computer and the owner's home on this server (runner.ts).
+ */
+export function messageFiles(message: string, taskId: string, writers: readonly (string | null | undefined)[]): string[] {
+  const root = path.join(DATA_DIR, 'uploads') + path.sep;
+  const isFile = (f: string) => path.resolve(f).startsWith(root) && !!fs.statSync(f, { throwIfNoEntry: false })?.isFile() && uploadMayGo(f, writers);
+  // browser.ts BROWSER_DIR/downloads/<profile>/<file>; resolved, so a link inside it never points out of a profile.
+  const dlRoot = path.join(DATA_DIR, 'browser', 'downloads') + path.sep;
+  const dlReal = fs.existsSync(dlRoot) ? fs.realpathSync(dlRoot) + path.sep : dlRoot;
+  const isDownload = (f: string) => {
+    const real = fs.realpathSync(f);
+    const profile = downloadProfile(real, dlReal);
+    return !!profile && (!isMultiplayer() || writers.includes(profile)) && fs.statSync(real).isFile();
+  };
+  return [...uploadPaths(message, root, isFile), ...uploadPaths(message, dlRoot, isDownload), ...taskVoiceFiles(message, taskId)];
+}
+
+/**
+ * Files a message names (messageFiles) for a session that cannot read this server's folders (an SSH place, the person's
+ * computer, the owner's Linux user): each is copied into `folder` there and the message points at the copy. Only the
+ * transport differs: `copy` runs `script` there with the file on its stdin (or puts it to `to` its own way) and throws
+ * when that failed. A file that cannot be copied keeps its path (the agent then says it cannot read it).
  */
 export async function sendUploadsTo(
   where: string,
   taskId: string,
   message: string,
   writers: readonly (string | null | undefined)[],
-  home: () => Promise<string | null | undefined>,
-  copy: (script: string, from: string) => Promise<void>,
+  folder: () => Promise<string | null | undefined>,
+  copy: (script: string, from: string, to: string) => Promise<void>,
 ): Promise<string> {
-  const root = path.join(DATA_DIR, 'uploads') + path.sep;
-  const isFile = (f: string) => path.resolve(f).startsWith(root) && !!fs.statSync(f, { throwIfNoEntry: false })?.isFile() && uploadMayGo(f, writers);
-  const files = [...uploadPaths(message, root, isFile), ...taskVoiceFiles(message, taskId)];
+  const files = messageFiles(message, taskId, writers);
   if (!files.length) return message;
   let out = message;
   try {
-    const dir = await home();
+    const dir = await folder();
     if (!dir) return message;
     for (const from of files) {
-      const to = path.posix.join(dir, 'tmp', 'taskdesk-uploads', uploadCopyName(path.resolve(from)));
+      const to = path.posix.join(dir, uploadCopyName(path.resolve(from)));
       try {
         // The folder made, the file empty and only the person's before anything is written into it.
-        await copy(`umask 077; mkdir -p ${sq(path.posix.dirname(to))} && : > ${sq(to)} && chmod 600 ${sq(to)} && cat > ${sq(to)}`, from);
+        await copy(`umask 077; mkdir -p ${sq(dir)} && : > ${sq(to)} && chmod 600 ${sq(to)} && cat > ${sq(to)}`, from, to);
         out = out.split(from).join(to);
       } catch (e) {
         console.error(`[${taskId}@${where}] could not copy an upload: ${(e as Error).message}`);
@@ -542,9 +560,12 @@ export async function sendUploadsTo(
   return out;
 }
 
+/** The folder a session's copies go to, in a home (null: none). */
+export const uploadsIn = (home: string | null | undefined) => (home ? path.posix.join(home, 'tmp', 'taskdesk-uploads') : null);
+
 /** sendUploadsTo an SSH place. */
 export function sendUploads(p: Place, taskId: string, message: string, writers: readonly (string | null | undefined)[]): Promise<string> {
-  return sendUploadsTo(p.id, taskId, message, writers, () => remoteHome(p), async (script, from) => {
+  return sendUploadsTo(p.id, taskId, message, writers, async () => uploadsIn(await remoteHome(p)), async (script, from) => {
     const r = await sshRun(p, script, 120_000, await fs.promises.readFile(from));
     if (r.code !== 0) throw new Error(r.err.trim().slice(0, 200) || `exit ${r.code}`);
   });

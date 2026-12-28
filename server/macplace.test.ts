@@ -237,6 +237,22 @@ test('a file dropped into a message goes to the Mac: the message names its copy 
   assert.equal(await mp.sendUploadsToMac('ann', 't7', 'no files here'), 'no files here');
 });
 
+test('a server-browser download sent to the agent goes to the Mac too, only from the person\'s own profile', async () => {
+  const dl = (profile: string) => {
+    const f = path.join(data, 'browser', 'downloads', profile, 'Rechnung 12.pdf');
+    fs.mkdirSync(path.dirname(f), { recursive: true });
+    fs.writeFileSync(f, `pdf of ${profile}`);
+    return f;
+  };
+  const own = dl('ann');
+  const theirs = dl('bob');
+  const said = `The server browser downloaded a file: ${own} (Rechnung 12.pdf, 10 B).\nAnd ${theirs}`;
+  const onMac = path.join(dir, 'tmp', 'taskdesk-uploads', uploadCopyName(own));
+  assert.equal(await mp.sendUploadsToMac('ann', 't10', said), said.replace(own, onMac), "another person's download keeps its path");
+  assert.equal(fs.readFileSync(onMac, 'utf8'), 'pdf of ann');
+  assert.ok(!fs.existsSync(path.join(dir, 'tmp', 'taskdesk-uploads', uploadCopyName(theirs))));
+});
+
 test('a voice message whose transcription failed: its audio goes to the Mac too, for its own task only', async () => {
   const voice = await import('./voice.ts');
   voice._resetVoice(async () => '');

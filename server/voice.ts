@@ -111,7 +111,7 @@ export const voiceFile = (id: string) => wavPath(id);
 /**
  * The recordings a message to this task names (voiceForAgent's path after a failed transcription). <data>/voice is the
  * service's own (0700), so a session that runs as another user (multiplayer, the Mac) gets them copied like dropped
- * files (runner.ts shareUploads, macplace.ts sendUploadsToMac). Only a recording sent to this very task: a path to
+ * files (places.ts sendUploadsTo). Only a recording sent to this very task: a path to
  * another task's recording, written into a message, shares nothing.
  */
 export function taskVoiceFiles(message: string, taskId: string): string[] {
