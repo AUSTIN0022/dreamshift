@@ -1966,18 +1966,19 @@ class Store(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    /** A new to-do (the + button). */
-    fun addIssue(body: Map<String, Any?>) {
-        val p = pairing.value ?: return
-        if (offline.value) return
+    /** A new to-do (the + button); `done` gets null once it is added, else why not (the new to-do page shows it and stays open). */
+    fun addIssue(body: Map<String, Any?>, done: (String?) -> Unit) {
+        val p = pairing.value ?: return done(tr("Not added"))
+        if (offline.value) return done(tr("Not added"))
         viewModelScope.launch {
             val api = Api(p)
             try {
                 val i = api.addIssue(body)
+                done(null)
                 readIssues(api)
                 issueUndo(api, if (body["tidy"] == true) tr("{key} added: an agent files and labels it", "key" to i.key) else tr("{key} added", "key" to i.key)) { api.deleteIssue(i.id) }
             } catch (e: Exception) {
-                toast.value = Toast(e.message ?: tr("Not added"))
+                done(e.message ?: tr("Not added"))
             }
         }
     }
