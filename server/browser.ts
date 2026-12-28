@@ -30,7 +30,7 @@ import { LiveVideo, NotCapturable, liveVideoArgs } from './livevideo.ts';
 import { ChallengeWatcher, isCloudflareCookie } from './cfsolve.ts';
 import { pinBox, pinValue } from '../web/pin.ts';
 import { blankTab, tabForUrl } from '../web/tabpick.ts';
-import { looksLikeUrl, numberLike } from '../web/omnibox.ts';
+import { addressOrSearch, numberLike } from '../web/omnibox.ts';
 import { keepTabs, maxTabs, openerTask, savedWhole, TabActivity, TAB_SWEEP_MS, type TabTaskKind, taskKindOf, watchTabs } from './browsertabs.ts';
 import { getTask, onChange, openSignInCards } from './store.ts';
 import { openApprovalTaskIds } from './taskapprovals.ts';
@@ -2333,12 +2333,13 @@ export class LiveView {
         return this.cdp.call('Input.dispatchKeyEvent', { type: 'keyUp', key: m.key, code, windowsVirtualKeyCode: vk, modifiers: 2 }, s);
       }
       case 'nav': {
-        // The rule of the list under the bar (web/omnibox.ts looksLikeUrl): what it shows as an address opens, anything
-        // else is searched, as it showed. navUrl only checks the address: another scheme (file://, chrome://) is refused.
+        // Every address bar's rule (web/omnibox.ts addressOrSearch, searching DuckDuckGo here): what the list under the
+        // bar shows as an address opens, anything else is searched, a foreign scheme (file://, chrome://) is refused.
+        // navUrl stays the safety check of what goes to Chrome.
         const raw = typeof m.url === 'string' ? m.url.trim() : '';
         if (!raw) return;
-        // DuckDuckGo: Google answers searches from a server address with a captcha (seen on a server).
-        const url = looksLikeUrl(raw) ? navUrl(raw) : `https://duckduckgo.com/?q=${encodeURIComponent(raw)}`;
+        const typed = addressOrSearch(raw, 'duckduckgo');
+        const url = typed ? navUrl(typed) : null;
         if (!url) throw new Error('Type a web address (https://…).');
         if (!s) return;
         if (this.target) claimTab(this.profile, this.target, typeof m.task === 'string' ? m.task : null);
