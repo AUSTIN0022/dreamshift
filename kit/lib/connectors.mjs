@@ -252,11 +252,12 @@ export async function addConnector(input, { name: wanted, account, email, client
   const accounts = Object.keys(saved).filter(n => sameService(saved[n]))
   const needsAccount = !wanted && !label && accounts.length > 0 && !saved[name]
   if (needsAccount && !plan) throw new Error(`${title} is connected already as ${accounts.join(', ')}. Add another account with --account <short name>, like --account work.`)
-  // A key is one connector's: an add never writes a key another connector still reads (an account renamed away from
-  // this name keeps LINEAR_API_KEY_ACME), only one the entry shares between its accounts by design (`shared`).
+  // A key is one account's: an add never writes a key another account of the service still reads (an account renamed
+  // away from this name keeps LINEAR_API_KEY_ACME), only one the entry shares between its accounts by design (`shared`).
+  // Other services may read one key on purpose (two team servers with the company's token).
   const shared = new Set((m?.auth.keys ?? []).filter(k => k.shared).map(k => k.name))
   for (const k of needsAccount ? [] : secretsOf(c).filter(k => !shared.has(k))) {
-    const other = Object.keys(saved).find(n => n !== name && secretsOf(saved[n]).includes(k))
+    const other = accounts.find(n => n !== name && secretsOf(saved[n]).includes(k))
     if (other) throw new Error(`${k} is the key of ${other}: add this account under another name.`)
   }
   // A remote server whose sign-in the entry only guesses (the registry, a team entry, a pasted address): read it from
