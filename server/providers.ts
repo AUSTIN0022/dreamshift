@@ -1556,7 +1556,7 @@ export function cannotRunText(model: string, p: Provider, providers: Provider[] 
   const change = '⌘⇧M (⌘K → Model…).';
   if (p.kind === 'claude') {
     // A Claude id typed in the picker (#6011): a model only some accounts may use, or one that does not exist.
-    if (claudeId(model)) return `This Claude account cannot use the model ${model}: it does not exist, or the account has no access to it. Pick another model: ${change}`;
+    if (claudeId(model)) return `Claude Code cannot run the model ${model} on this Claude account: it does not exist, or the account has no access to it. Pick another model: ${change}`;
     const has = providers.find((x) => x.kind !== 'claude' && x.models.includes(model));
     const why = `Claude Code cannot run the model ${model} on Claude: it runs Claude models only.`;
     return has ? `${why} Pick a Claude model, or the same model on ${has.name}: ${change}` : `${why} Pick a Claude model: ${change} A local model needs Ollama or LM Studio first (⇧A).`;

@@ -263,7 +263,7 @@ test('plain words for a model Claude Code cannot run: which model, why, where to
   );
   assert.equal(
     cannotRunText('claude-mythos-1', claude, [claude]),
-    'This Claude account cannot use the model claude-mythos-1: it does not exist, or the account has no access to it. Pick another model: ⌘⇧M (⌘K → Model…).',
+    'Claude Code cannot run the model claude-mythos-1 on this Claude account: it does not exist, or the account has no access to it. Pick another model: ⌘⇧M (⌘K → Model…).',
   );
   assert.equal(
     cannotRunText('gemma4:e4b', ollama, [claude, ollama]),
