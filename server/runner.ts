@@ -34,7 +34,7 @@ import { isOwnFlagNotice } from '../shared/items/hiddenrows.ts';
 import { NOTE_LINES, noteLine } from '../shared/items/noteitem.ts';
 import type { ItemStatus, Origin } from '../shared/contracts/chatitem.gen.ts';
 import { runningThought, thinkingEvent } from './thinking.ts';
-import { codexOneShotText } from './codexjudge.ts';
+import { codexOneShotText } from './codexoneshot.ts';
 import { AppServerMapper, AppServerUnavailable, appServerThread, codexTransport, serverRequestAnswer, type CodexTurnEvent } from './codexturn.ts';
 import { stepSubOf } from '../web/stepsub.ts';
 import { stripAnsi } from '../web/ansi.ts';
