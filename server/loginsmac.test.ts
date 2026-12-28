@@ -48,7 +48,7 @@ const phoneGuard = guardKey();
 const TOKEN = `ops_${'R'.repeat(60)}`;
 const PASSWORD = ['fake', 'mac', 'pass', '3'].join('-');
 const VAULT = 'Privat (auf Anfrage)';
-const SLUG = sl.slugOf(VAULT);
+const SLUG = (await import('./onepass.ts')).slugOf(VAULT);
 const ITEM = 'ccccccccccbank0001';
 const fakeOp: import('./onepass.ts').OpRunner = async (token, args) => {
   if (token !== TOKEN) throw new Error("1Password: You don't have access to this vault.");

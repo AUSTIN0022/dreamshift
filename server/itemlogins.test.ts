@@ -386,10 +386,15 @@ test('a family-account vault syncs at most hourly, and a rate limit pauses it', 
   mac._resetSyncClock();
 });
 
-test('vault ids drop accents instead of splitting the word', async () => {
-  const { slugOf } = await import('./onepass.ts');
-  assert.equal(slugOf('Privat · geschützt'), 'privat-geschutzt');
-  assert.equal(slugOf('Acme (Freigabe)'), 'acme-freigabe');
+test('vault ids: the shared cases (web/vaultslug.cases.json), new and before 2026-12-28', async () => {
+  const { slugOf, oldSlugOf, slugFits } = await import('./onepass.ts');
+  const { slugs } = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, '..', 'web', 'vaultslug.cases.json'), 'utf8')) as { slugs: { name: string; slug: string; old: string }[] };
+  for (const c of slugs) {
+    assert.equal(slugOf(c.name), c.slug, c.name);
+    assert.equal(oldSlugOf(c.name), c.old, c.name);
+    assert.ok(slugFits(c.name, c.slug) && slugFits(c.name, c.old), c.name);
+  }
+  assert.equal(slugFits('Work', 's-ren'), false);
 });
 
 test('a vault whose name only gives the same id is another vault, not the same one set up again', async () => {
@@ -514,6 +519,17 @@ test('approving on both devices at once runs once; a deny before the Mac\'s clai
   const g3 = sl.requestChange({ person: PERSON, taskId: 's6', taskTitle: 'x', reason: 'neu anlegen', change: il.cleanChange({ op: 'create', vault: 'privat', fields: { title: 'C', url: 'https://c.example', generate: true } }) });
   assert.equal(sl.denyLogin(PERSON, g3.id).state, 'denied');
   assert.equal((await mac.onRun({ grant: g3.id }, () => {})).ok, false, 'not approved here: nothing runs');
+});
+
+test('a vault set up on the computer before 2026-12-28 keeps the id of then: its Keychain entry and token stay', async () => {
+  const file = process.env.TASKDESK_LOGINS_TOKENS!;
+  fs.writeFileSync(file, JSON.stringify({ vaults: [{ name: 'Søren', account: 'my.1password.eu', role: 'item' }] }));
+  mac._setGetToken(async (slug) => (slug === 's-ren' ? TOKEN : null));
+  assert.deepEqual(mac.changeable(), ['s-ren']);
+  assert.equal(JSON.parse(fs.readFileSync(file, 'utf8')).vaults[0].slug, 's-ren', 'written into the list once');
+  assert.deepEqual(await mac.tokenForSetup('Søren', 'my.1password.eu'), { slug: 's-ren', token: TOKEN });
+  assert.equal(mac.slugHere('Groß', 'my.1password.eu'), undefined, 'a new vault: none yet (the setup makes gross)');
+  restoreMac();
 });
 
 test('two vaults of the same name in two 1Password accounts do not mix on the Mac', async () => {

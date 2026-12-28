@@ -7,6 +7,7 @@ import type { StepNote } from './stepnote.ts';
 import type { ActivityItem } from './activityitem.ts';
 import type { StepSub } from './stepsub.ts';
 import { stepLabel } from './toolgroup.ts';
+import { vaultSlug } from '../kit/lib/letters.mjs';
 import type { PlanItem } from './plan.ts';
 import type { Reaction } from './reactions.ts';
 import type { ChatItem } from '../shared/contracts/chatitem.gen.ts';
@@ -1349,10 +1350,10 @@ const rawApi = {
   /** Website logins (server/routes/sitelogins.ts): the Mac's key state and the open requests (never a token). */
   siteLogins: () => call<SiteLoginsPage>('GET', '/api/site-logins'),
   /** A free vault from the browser: a read-only 1Password service-account token (checked on the server, stored
-   *  service-only, never sent back). */
-  siteLoginsAddFree: (name: string, token: string) => call<{ vault: { slug: string; name: string; tier: string; items: number | null } }>('POST', '/api/site-logins/vault', { name, account: '', tier: 'free', token }),
+   *  service-only, never sent back). `slug`: a new vault's id (a vault of that name keeps its own, sitelogins.ts). */
+  siteLoginsAddFree: (name: string, token: string) => call<{ vault: { slug: string; name: string; tier: string; items: number | null } }>('POST', '/api/site-logins/vault', { slug: vaultSlug(name), name, account: '', tier: 'free', token }),
   /** A free Bitwarden/Vaultwarden or KeePassXC vault: the credential's fields, made into the manager's token on the server. */
-  siteLoginsAddFreeOther: (manager: 'bitwarden' | 'keepassxc', name: string, account: string, fields: Record<string, string>) => call<{ vault: { slug: string; name: string; tier: string; items: number | null } }>('POST', '/api/site-logins/vault', { name, account, tier: 'free', manager, fields }),
+  siteLoginsAddFreeOther: (manager: 'bitwarden' | 'keepassxc', name: string, account: string, fields: Record<string, string>) => call<{ vault: { slug: string; name: string; tier: string; items: number | null } }>('POST', '/api/site-logins/vault', { slug: vaultSlug(name), name, account, tier: 'free', manager, fields }),
   siteLoginsRemove: (slug: string) => call<{ ok: boolean }>('POST', '/api/site-logins/remove', { slug }),
   /** Dreamshift's own vaults (Settings › Passwords and keys). */
   passwords: () => call<PwPage>('GET', '/api/passwords'),

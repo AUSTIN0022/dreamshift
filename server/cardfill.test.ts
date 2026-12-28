@@ -36,7 +36,7 @@ const CVC = '737';
 const hasCvc = (s: string) => /(?<![A-Za-z0-9+/])737(?![A-Za-z0-9+/=])/.test(s);
 const TOKEN = `ops_${'C'.repeat(60)}`;
 const VAULT = 'Server Prod (Freigabe)';
-const SLUG = sl.slugOf(VAULT);
+const SLUG = op.slugOf(VAULT);
 const CARD = 'eeeeeeeeeecard0001';
 const cardJson = (id = CARD, number = NUMBER) =>
   JSON.stringify({

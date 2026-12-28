@@ -112,7 +112,16 @@ function readUnpairOf(keyB64, mac, text, signatureB64) {
   }
 }
 
-const slugOf = (name) => name.toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40) || 'vault';
+// A vault's slug: kit/lib/letters.mjs vaultSlug, oldVaultSlug and vaultSlugFits, written out here (the desktop app
+// carries no kit module); devicekey.test.cjs runs web/vaultslug.cases.json on them, as the server, iPhone and Android do.
+// Letters NFKD does not split, spelled as letters.mjs spells them.
+const SPELL = { ı: 'i', ə: 'a', Ə: 'A', ø: 'o', Ø: 'O', æ: 'ae', Æ: 'AE', œ: 'oe', Œ: 'OE', ł: 'l', Ł: 'L', đ: 'd', Đ: 'D', ð: 'd', Ð: 'D', þ: 'th', Þ: 'TH', ß: 'ss', ẞ: 'SS', ħ: 'h', Ħ: 'H', ŧ: 't', Ŧ: 'T' };
+const SPELLED = new RegExp(`[${Object.keys(SPELL).join('')}]`, 'g');
+const idOf = (s) => s.replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40) || 'vault';
+/** A new vault's id (the server's onepass.ts slugOf): accents off, those letters spelled, lower case, dashes, 40. */
+const slugOf = (name) => idOf(name.normalize('NFKD').replace(/\p{M}/gu, '').replace(SPELLED, (c) => SPELL[c]).toLowerCase());
+/** The rule before 2026-12-28: vaults set up then keep that id. */
+const oldSlugOf = (name) => idOf(name.toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, ''));
 
 // ---------- the request, checked (the same as server/loginsmac.ts readAsk / askText / readShare) ----------
 
@@ -123,7 +132,7 @@ const SLUG = /^[a-z0-9][a-z0-9-]{0,62}$/;
 const str = (v, n) => String(v ?? '').slice(0, n).replace(/[\uD800-\uDBFF]$/, '');
 const boxOk = (s) => s && s.v === SEALED_V && typeof s.epk === 'string' && typeof s.box === 'string' && s.box.length <= 8000 && s.epk.length <= 200;
 /** A vault's name as the dialog shows it: one that is not its slug's own name says the slug too. */
-const shownName = (n, slug) => (n && slugOf(n) === slug ? n : n ? `${n} (${slug})` : slug);
+const shownName = (n, slug) => (n && (slugOf(n) === slug || oldSlugOf(n) === slug) ? n : n ? `${n} (${slug})` : slug);
 
 function readAsk(m) {
   if (typeof m.id !== 'string' || !ID.test(m.id) || typeof m.rev !== 'number' || typeof m.person !== 'string' || m.person.length > 80) return null;
@@ -733,4 +742,4 @@ function createDevice({ platform, host, keyStore, presence, pairFile, now = () =
 /** The messages a computer with a device key answers (its caps in the hello). */
 const DEVICE_CAPS = ['logins-key', 'logins-share', 'logins-ask', 'logins-mint', 'guard-pair2', 'guard-unpair'];
 
-module.exports = { SEALED_V, aadFor, keyCode, seal, open, pairCode, pairCommit, isPairNonce, isPairCommit, checkSigned, readUnpairOf, slugOf, readAsk, askText, readShare, storeKind, createKeyStore, helloScript, encodePs, runHello, createPresence, createDevice, DEVICE_CAPS, KEYRING, busNames, pickPasswordStore };
+module.exports = { SEALED_V, aadFor, keyCode, seal, open, pairCode, pairCommit, isPairNonce, isPairCommit, checkSigned, readUnpairOf, slugOf, oldSlugOf, readAsk, askText, readShare, storeKind, createKeyStore, helloScript, encodePs, runHello, createPresence, createDevice, DEVICE_CAPS, KEYRING, busNames, pickPasswordStore };

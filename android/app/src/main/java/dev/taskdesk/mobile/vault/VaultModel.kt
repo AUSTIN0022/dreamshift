@@ -643,7 +643,7 @@ class VaultModel(private val app: Application, private val scope: CoroutineScope
     suspend fun checkToken(token: String): String {
         val vs = OnePassword.vaults(app, token.trim()).mapNotNull { it["title"]?.jsonPrimitive?.contentOrNull }
         if (vs.size != 1) throw IllegalStateException(if (vs.isEmpty()) tr("This token reads no vault.") else tr("This token reads {n} vaults. Make a service account for one vault only.", "n" to vs.size))
-        if (page.value?.logins?.vaults.orEmpty().any { it.slug == Slug.of(vs[0]) }) throw IllegalStateException(tr("{name} is set up already.", "name" to vs[0]))
+        if (page.value?.logins?.vaults.orEmpty().any { it.slug == Slug.of(vs[0]) || it.name.trim().lowercase() == vs[0].trim().lowercase() }) throw IllegalStateException(tr("{name} is set up already.", "name" to vs[0]))
         return vs[0]
     }
 
@@ -652,7 +652,7 @@ class VaultModel(private val app: Application, private val scope: CoroutineScope
      *  keeps it there; nothing of them is stored or logged on the phone. */
     suspend fun siteLoginsAddFreeOther(manager: String, name: String, account: String, fields: Map<String, String>): Note {
         val a = api ?: throw IllegalStateException(tr("Not paired."))
-        val r = kotlinx.serialization.json.Json.parseToJsonElement(a.call("/api/site-logins/vault", "POST", mapOf("name" to name, "account" to account, "tier" to "free", "manager" to manager, "fields" to fields), long = true)).jsonObject["vault"]?.jsonObject
+        val r = kotlinx.serialization.json.Json.parseToJsonElement(a.call("/api/site-logins/vault", "POST", mapOf("name" to name, "slug" to Slug.of(name), "account" to account, "tier" to "free", "manager" to manager, "fields" to fields), long = true)).jsonObject["vault"]?.jsonObject
         val shown = r?.get("name")?.jsonPrimitive?.contentOrNull ?: name
         load()
         val n = r?.get("items")?.jsonPrimitive?.intOrNull ?: 0
@@ -670,7 +670,7 @@ class VaultModel(private val app: Application, private val scope: CoroutineScope
         val sealed = Crypto.seal(t, mine, SealPurpose.KEEP, logins.person, slug)
         // Its token stays here for reading and changes: never handed to Dreamshift (the free tier sends a read-only one).
         ItemVaults.add(app, logins.person, listOf(slug))
-        val body = mutableMapOf<String, Any?>("name" to name, "account" to accountOf(t), "tier" to if (free) "free" else "item", "sealed" to sealed.toMap())
+        val body = mutableMapOf<String, Any?>("name" to name, "slug" to slug, "account" to accountOf(t), "tier" to if (free) "free" else "item", "sealed" to sealed.toMap())
         if (free) body["token"] = readOnly.trim()
         a.call("/api/vault/logins/vault", "POST", body, long = true)
         var text = tr("{name} is added.", "name" to name)

@@ -29,7 +29,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { DATA_DIR } from './store.ts';
 import { setAside } from './setaside.ts';
 import { registrable } from './sitefilter.ts';
-import { type CardMeta, type CardSecrets, type ItemMeta, type ItemSecrets, type OpRunner, runOp, sameVaultName, slugOf } from './onepass.ts';
+import { type CardMeta, type CardSecrets, type ItemMeta, type ItemSecrets, type OpRunner, oldSlugOf, runOp, sameVaultName } from './onepass.ts';
 import { type ManagerId, ITEM_ID, isManagerId, managerFor, managerOfToken } from './pwmanagers.ts';
 import { type Sealed, isMacKeyText, isSealed, keyCode } from './sealed.ts';
 import { checkSigned } from './macguardsig.ts';
@@ -42,7 +42,7 @@ import { computerLabel } from '../web/device.ts';
 
 export type Tier = 'free' | 'request' | 'item';
 export type VaultCfg = {
-  /** Our id for the vault (file names, the sealed token's AAD). */
+  /** Our id for the vault (file names, the sealed token's AAD): made once, at its setup, and kept (onepass.ts slugOf). */
   slug: string;
   /** The vault's name in 1Password, as the service account sees it (kept current: a rename there comes with the next
    *  list read, `byName`, `syncItemVaults`, `setPhoneList`), or the name of a Dreamshift vault (pwstore.ts renameVault). */
@@ -595,19 +595,31 @@ export function setPhoneKey(person: string, publicKey: unknown, signed: { text?:
   return c.key;
 }
 
-export { slugOf };
+/** The id a request gives a vault: the slug it names. The device that sets a vault up makes it (onepass.ts slugOf, or
+ *  the vault's own id when it has one under that name already), keeps the vault under it and seals its token with it,
+ *  so the server takes it as it is. A device of before 2026-12-28 names none: it used the rule of then (oldSlugOf), so
+ *  that one. The path without a slug goes after 2027-06-30. */
+export const slugAsked = (given: unknown, name: string) => (typeof given === 'string' && SLUG.test(given) ? given : oldSlugOf(name));
+/** Another vault of that name, set up under another id: a setup never makes a second one beside it. */
+function sameNameElsewhere(c: PersonCfg, slug: string, name: string) {
+  const v = c.vaults.find((x) => x.slug !== slug && x.manager !== 'taskdesk' && sameVaultName(x.name, name));
+  if (v) throw new Error(`${v.name} is set up already (${v.slug}).`);
+}
 
 /** Adds or replaces a vault (the setup on the Mac, POST /api/site-logins/vault). Free: the token goes into the
  *  service-only store. Request: only the sealed token, to the phone key the server has now. */
-export function putVault(person: string, input: { /** Dreamshift's own vaults (pwstore.ts): their slug, which stays after a rename */ slug?: string; name: unknown; account: unknown; tier: unknown; manager?: unknown; token?: unknown; sealed?: unknown; sealedMac?: unknown; tokenHash?: unknown; index?: unknown; cards?: unknown }): VaultCfg {
+export function putVault(person: string, input: { /** the vault's id (slugAsked); Dreamshift's own vaults (pwstore.ts): their slug, which stays after a rename */ slug?: unknown; name: unknown; account: unknown; tier: unknown; manager?: unknown; token?: unknown; sealed?: unknown; sealedMac?: unknown; tokenHash?: unknown; index?: unknown; cards?: unknown }): VaultCfg {
   const name = String(input.name ?? '').trim();
   if (!name || name.length > 100) throw new Error('A vault name is needed.');
   const account = String(input.account ?? '').trim().slice(0, 200);
   if (input.tier !== 'free' && input.tier !== 'request') throw new Error('tier must be "free" or "request" (item vaults come from the Mac).');
   const tier = input.tier as Tier;
-  const slug = input.slug !== undefined && input.manager === 'taskdesk' ? input.slug : slugOf(name);
-  if (!SLUG.test(slug)) throw new Error('Bad vault name.');
   const c = cfgOf(person);
+  // A free vault keeps the id it has under that name (its token has no AAD); an on-request one is sealed to the slug given.
+  const named = tier === 'free' && input.manager !== 'taskdesk' ? c.vaults.find((x) => x.manager !== 'taskdesk' && sameVaultName(x.name, name)) : undefined;
+  const slug = input.manager === 'taskdesk' && input.slug !== undefined ? String(input.slug) : named ? named.slug : slugAsked(input.slug, name);
+  if (!SLUG.test(slug)) throw new Error('Bad vault name.');
+  if (input.manager !== 'taskdesk') sameNameElsewhere(c, slug, name);
   const had = c.vaults.find((x) => x.slug === slug);
   // Another vault whose name gives the same id (every name in Cyrillic, Japanese, … gives "vault"): never replace it.
   if (had && had.manager !== 'taskdesk' && input.manager !== 'taskdesk' && !sameVaultName(had.name, name)) throw new Error(`"${had.name}" is set up already with the same id as "${name}" (${slug}). Rename one of them in your password manager, or remove "${had.name}" first (POST /api/site-logins/remove).`);
@@ -686,9 +698,10 @@ function cleanCards(list: unknown[]): CardMeta[] {
 
 /** A new item list for a vault without a new token (`logins-setup.ts --reindex` on the Mac: the person's own
  *  1Password reads titles, URLs and the cards' last 4 digits and expiry; nothing secret is sent). */
-export function setIndex(person: string, input: { slug?: string; name: unknown; index?: unknown; cards?: unknown }): VaultCfg {
-  const slug = input.slug ?? slugOf(String(input.name ?? ''));
-  const v = vaultsOf(person).find((x) => x.slug === slug);
+export function setIndex(person: string, input: { slug?: unknown; name: unknown; index?: unknown; cards?: unknown }): VaultCfg {
+  const name = String(input.name ?? '').trim();
+  const slug = slugAsked(input.slug, name);
+  const v = vaultsOf(person).find((x) => x.slug === slug) ?? vaultsOf(person).find((x) => sameVaultName(x.name, name));
   if (!v) throw new Error('No such vault: set it up first.');
   if (Array.isArray(input.index)) {
     v.index = cleanIndex(input.index, v.tier);
@@ -722,10 +735,11 @@ export function syncItemVaults(person: string, input: unknown): { vaults: number
   const c = cfgOf(person);
   const list = Array.isArray(input) ? input.slice(0, 20) : [];
   for (const raw of list) {
-    // `name`: the vault as the Mac set it up (its id, the slug); `title`: its name in 1Password now (renamed there).
-    const r = raw as { name?: unknown; title?: unknown; account?: unknown; addedAt?: unknown; index?: unknown; cards?: unknown };
+    // `slug`: the vault's id on the Mac (Macs of before send none: slugAsked); `name`: the vault as the Mac set it up;
+    // `title`: its name in 1Password now (renamed there).
+    const r = raw as { slug?: unknown; name?: unknown; title?: unknown; account?: unknown; addedAt?: unknown; index?: unknown; cards?: unknown };
     const name = String(r.name ?? '').trim();
-    const slug = slugOf(name);
+    const slug = slugAsked(r.slug, name);
     if (!name || name.length > 100 || !SLUG.test(slug)) continue;
     let v = c.vaults.find((x) => x.slug === slug);
     // Removed by the person: the computer's list does not bring it back (it forgets the token, items-forget).
@@ -754,10 +768,10 @@ export function syncItemVaults(person: string, input: unknown): { vaults: number
  *  (items-share: companion mode, the Mac seals its own tokens to the phone key the iPhone signed) or from the iPhone's
  *  own setup (no Mac). With it the iPhone reads, changes and lists the vault itself, also while the Mac is offline.
  *  An item vault is made if nobody listed it yet; a free vault must exist (its read-only token is the server's). */
-export function setPhoneToken(person: string, input: { name: unknown; account: unknown; sealed: unknown; addedAt?: unknown }, fromComputer = false): VaultCfg {
+export function setPhoneToken(person: string, input: { slug?: unknown; name: unknown; account: unknown; sealed: unknown; addedAt?: unknown }, fromComputer = false): VaultCfg {
   const c = cfgOf(person);
   const name = String(input.name ?? '').trim();
-  const slug = slugOf(name);
+  const slug = slugAsked(input.slug, name);
   if (!name || name.length > 100 || !SLUG.test(slug)) throw new Error('A vault name is needed.');
   // The computer's own share (items-share) of a vault the person removed: refused. A setup (the person) adds it again.
   if (fromComputer && !c.vaults.some((x) => x.slug === slug) && stillRemoved(c, slug, input.addedAt)) throw new Error(`${name} was removed in Settings › Passwords and keys.`);
@@ -767,6 +781,7 @@ export function setPhoneToken(person: string, input: { name: unknown; account: u
   let v = c.vaults.find((x) => x.slug === slug);
   if (v && v.tier === 'request') throw new Error(`${v.name} is on request here: remove it first.`);
   if (!v) {
+    sameNameElsewhere(c, slug, name);
     v = { slug, name, account: String(input.account ?? '').slice(0, 200), tier: 'item', addedAt: Date.now() };
     c.vaults.push(v);
   }

@@ -707,6 +707,16 @@ tokens are sealed for the purpose `keep` and open only as that, never as an on-r
   only when its own list has that slug once, with that name and account. Two vaults of the same name in two accounts
   would share a slug (the server knows vaults by slug): the setup refuses the second one, and a list that has both
   anyway uses neither. The Keychain entry is `<account>/<slug>` (older setups: `<slug>`).
+- **A vault's slug is made once.** The device that sets a vault up makes the slug from the name (`vaultSlug` in
+  `kit/lib/letters.mjs`: `asciiFold`, lower case, every other run of characters one dash, at most 40, else `vault`;
+  "Groß" is `gross`, "Søren" `soren`) and sends it; the server keeps it, and nobody makes it from the name again. Server,
+  desktop app, iPhone (`LoginsKey.slugOf`) and Android (`Slug.of`) run the same cases (`web/vaultslug.cases.json`).
+  Vaults set up before 2026-12-28 keep the slug of the old rule, which dropped letters NFKD does not split ("Groß" was
+  `gro`, "Søren" `s-ren`): their sealed tokens name it in the AAD. The computer's list gives each such record that slug
+  once and writes it back (`loadVaults` in `server/macitemlogins.ts`), and a vault of an existing name keeps its slug
+  when set up again. A request without a slug comes from an app of before then: the server makes it by the old rule
+  (`slugAsked` in `server/sitelogins.ts`, to be removed after 2027-06-30). The dialogs take a name as fitting its slug
+  under either rule (`slugFits`), so a vault of then keeps its plain name.
 - **Changes.** `login_change` proposes one change (create, edit, delete or archive, move: a copy in the other vault,
   then the original goes to 1Password's Archive with its files and password history, never deleted). The person sees it as old →
   new (`changeLines`, never a password) and approves it; the phone signs the change itself (`changeText` v2: the

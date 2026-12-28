@@ -1,0 +1,18 @@
+{
+  "about": "A vault's slug (server/onepass.ts slugOf: asciiFold, lower case, other characters as one dash, at most 40) and the rule before 2026-12-28 that vaults set up then keep (oldSlugOf). Read by server/itemlogins.test.ts, electron/devicekey.test.cjs, the iPhone's VaultSlugTests and Android's VaultSlugTest.",
+  "slugs": [
+    { "name": "Privat (auf Anfrage)", "slug": "privat-auf-anfrage", "old": "privat-auf-anfrage" },
+    { "name": "Privat · geschützt", "slug": "privat-geschutzt", "old": "privat-geschutzt" },
+    { "name": "Server Prod (Freigabe)", "slug": "server-prod-freigabe", "old": "server-prod-freigabe" },
+    { "name": "Müller & Söhne", "slug": "muller-sohne", "old": "muller-sohne" },
+    { "name": "  --Ärger--  ", "slug": "arger", "old": "arger" },
+    { "name": "Groß", "slug": "gross", "old": "gro" },
+    { "name": "Søren", "slug": "soren", "old": "s-ren" },
+    { "name": "Æble", "slug": "aeble", "old": "ble" },
+    { "name": "Łódź", "slug": "lodz", "old": "odz" },
+    { "name": "Đorđe", "slug": "dorde", "old": "or-e" },
+    { "name": "日本", "slug": "vault", "old": "vault" },
+    { "name": "!!!", "slug": "vault", "old": "vault" },
+    { "name": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA", "slug": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "old": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" }
+  ]
+}

@@ -78,7 +78,8 @@ as another.
 Connected vaults keep their name current the same way: renamed in 1Password, the next list read takes the new name
 (item vaults: the Mac's and the phones' sync sends the vault's title, `syncItemVaults`/`setPhoneList`; free vaults on
 the server: when a read by the old name fails and the token reads exactly one vault, that vault's name now, `byName` in
-`sitelogins.ts`). The slug stays here too.
+`sitelogins.ts`). The slug stays here too: a connected vault's slug is made once, when it is set up (docs/logins.md
+"A vault's slug is made once").
 
 Stored in the clear: titles, websites, folders, a card's last 4 digits and expiry. The server needs them to match a
 site and to list items.

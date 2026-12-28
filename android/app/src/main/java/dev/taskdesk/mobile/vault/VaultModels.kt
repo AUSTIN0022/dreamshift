@@ -260,7 +260,7 @@ data class LoginGrant(
     /** The vaults whose whole token this approval opens, named only when the name fits the slug the box is bound to. */
     val opens: List<String> get() = (sealed ?: emptyMap()).keys.sorted().map { slug ->
         val n = vaultNames?.get(slug)
-        if (n != null && Slug.of(n) == slug) n else slug
+        if (n != null && Slug.fits(n, slug)) n else slug
     }
 }
 
@@ -318,13 +318,19 @@ data class LoginsPage(
     val paired: Boolean? = null,
 )
 
-/** A vault's slug from its name (server/onepass.ts slugOf, ios LoginsKey.slugOf): the sealed box's AAD names it. */
+/** A vault's slug from its name (server/onepass.ts slugOf, kit/lib/letters.mjs vaultSlug, ios LoginsKey.slugOf): the
+ *  sealed box's AAD names it. Made once, at the setup, and kept: the server's slug of a vault is its id
+ *  (web/vaultslug.cases.json, the same on every app). */
 object Slug {
-    fun of(name: String): String {
-        val n = java.text.Normalizer.normalize(name.lowercase(), java.text.Normalizer.Form.NFKD)
+    /** A new vault's slug: accents off, letters like ø, ł, ß spelled out, lower case, other characters one "-" ("Groß" → gross). */
+    fun of(name: String): String = idOf(dev.taskdesk.mobile.CatalogRules.asciiLower(name))
+    /** The rule before 2026-12-28, which dropped those letters ("Groß" → gro): vaults set up then keep that id. */
+    fun old(name: String): String = idOf(java.text.Normalizer.normalize(name.lowercase(), java.text.Normalizer.Form.NFKD).filter { it !in '\u0300'..'\u036f' })
+    /** Whether a vault's name is its slug's own (either rule): a name that is not is shown with the slug. */
+    fun fits(name: String, slug: String): Boolean = of(name) == slug || old(name) == slug
+    private fun idOf(folded: String): String {
         val out = StringBuilder()
-        for (ch in n) {
-            if (ch in '̀'..'ͯ') continue
+        for (ch in folded) {
             if (ch in 'a'..'z' || ch in '0'..'9') out.append(ch) else if (!out.endsWith("-")) out.append('-')
         }
         val s = out.toString().trim('-').take(40)

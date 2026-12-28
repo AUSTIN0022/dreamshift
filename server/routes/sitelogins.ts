@@ -1,12 +1,13 @@
 // Website logins from 1Password (server/sitelogins.ts, docs/logins.md): the person's vaults and the setup.
 //   GET  /api/site-logins          { available, minutes, key: { publicKey, signature, code } | null, vaults: [...] }
 //                                  (names, tiers and counts; never a token)
-//   POST /api/site-logins/vault    { name, account, tier: "free", token, index? } | { name, account, tier: "request",
-//                                  sealed, index? }: the setup on the Mac (scripts/logins-setup.ts). A free token is
+//   POST /api/site-logins/vault    { slug?, name, account, tier: "free", token, index? } | { slug?, name, account, tier:
+//                                  "request", sealed, index? }: the setup on the Mac (scripts/logins-setup.ts). `slug`:
+//                                  the vault's id, which the setup made and sealed with (none: sitelogins.ts slugAsked). A free token is
 //                                  checked (it must read the vault) and stored service-only; an on-request token
 //                                  only arrives sealed to the person's iPhone key.
 //   POST /api/site-logins/remove   { slug }
-//   POST /api/site-logins/index    { name, index?, cards? }: a new item list without a new token (logins-setup.ts
+//   POST /api/site-logins/index    { slug?, name, index?, cards? }: a new item list without a new token (logins-setup.ts
 //                                  --reindex; titles, URLs, the cards' last 4 digits and expiry, nothing secret)
 //   POST /api/site-logins/mac/remove   takes the Mac out (approvals stay on the iPhone)
 //   POST /api/site-logins/computer { replace? }: sets up this computer as a device of its own (its logins key, made
@@ -26,7 +27,7 @@ import { isMultiplayer } from '../people.ts';
 import { isServer } from '../mode.ts';
 import { checkFreeToken, computerByKey, denyLogin, getLoginGrant, RETRY_MS, retryLogin, setIndex, setPhoneToken, loginGrantsOf, onLoginGrantChange, overview, putVault, removeMacKey, removeVault } from '../sitelogins.ts';
 import { isOwnVault } from '../pwstore.ts';
-import { slugOf } from '../sitelogins.ts';
+import { slugAsked } from '../sitelogins.ts';
 import { askOnMac, dismissAllOnMac, macCanAsk } from '../loginsonmac.ts';
 import { setUpComputer, shareToPhone } from '../computerkey.ts';
 import { askItemsOnMac, forgetOnMac, macCanAnswer, macNoteOf, onMacNote, syncItemVaultsNow } from '../itemsonmac.ts';
@@ -155,8 +156,8 @@ export function register(router: Router) {
           const items = await checkFreeToken(body.token.trim(), String(body.name ?? ''));
           index = JSON.parse(JSON.stringify(items)) as unknown[];
         }
-        if (isOwnVault(p, slugOf(String(body.name ?? '').trim()))) return json(res, 409, { error: 'A Dreamshift vault already has that name. Pick another name for the connected vault.' });
-        const v = putVault(p, { name: body.name, account: body.account, tier: body.tier, manager: body.manager, token: body.token, sealed: body.sealed, sealedMac: body.sealedMac, tokenHash: body.tokenHash, index, cards: body.cards });
+        if (isOwnVault(p, slugAsked(body.slug, String(body.name ?? '').trim()))) return json(res, 409, { error: 'A Dreamshift vault already has that name. Pick another name for the connected vault.' });
+        const v = putVault(p, { slug: body.slug, name: body.name, account: body.account, tier: body.tier, manager: body.manager, token: body.token, sealed: body.sealed, sealedMac: body.sealedMac, tokenHash: body.tokenHash, index, cards: body.cards });
         console.log(`[logins] ${p || 'single'}: vault "${v.name}" set up (${v.tier}, ${v.index?.length ?? '?'} logins)`);
         return json(res, 200, { vault: { slug: v.slug, name: v.name, tier: v.tier, items: v.index?.length ?? null } });
       }
@@ -169,12 +170,12 @@ export function register(router: Router) {
       }
       // An item vault's token for the iPhone (the setup on the Mac): sealed to the phone's key, never in the clear.
       if (what === 'phone-token') {
-        const v = setPhoneToken(p, { name: body.name, account: body.account, sealed: body.sealed });
+        const v = setPhoneToken(p, { slug: body.slug, name: body.name, account: body.account, sealed: body.sealed });
         console.log(`[logins] ${p || 'single'}: vault "${v.name}" can be read on the phone now`);
         return json(res, 200, { vault: { slug: v.slug, name: v.name, tier: v.tier } });
       }
       if (what === 'index') {
-        const v = setIndex(p, { name: body.name, index: body.index, cards: body.cards });
+        const v = setIndex(p, { slug: body.slug, name: body.name, index: body.index, cards: body.cards });
         console.log(`[logins] ${p || 'single'}: vault "${v.name}" re-indexed (${v.index?.length ?? '?'} logins, ${v.cards?.length ?? 0} cards)`);
         return json(res, 200, { vault: { slug: v.slug, name: v.name, tier: v.tier, items: v.index?.length ?? null, cards: v.cards?.length ?? 0 } });
       }

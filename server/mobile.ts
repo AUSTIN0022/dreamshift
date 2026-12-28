@@ -44,7 +44,8 @@ import { kitText } from './kit.ts';
 import { isSealed } from './sealed.ts';
 import { deleteItem, isOwnVault, itemView, phoneVaultsOf, putSealedItem, resealForPhone, restoreItem, setLevel, setKeepMac, macKeepNeeds } from './pwstore.ts';
 import { mintHolds } from './connseal.ts';
-import { macSignedKey, failLogin, retryLogin, approveLogin, answerRemint, claimMint, checkFreeToken, checkOneVault, phoneKeyOf, slugOf, vaultsOf, denyLogin, endLogin, macKeyOf, notePairing, phoneView, putVault, removeMacKey, removeVault, setMacKey, setPhoneKey, setPhoneList, setPhoneToken, vaultInfo } from './sitelogins.ts';
+import { macSignedKey, failLogin, retryLogin, approveLogin, answerRemint, claimMint, checkFreeToken, checkOneVault, phoneKeyOf, slugAsked, vaultsOf, denyLogin, endLogin, macKeyOf, notePairing, phoneView, putVault, removeMacKey, removeVault, setMacKey, setPhoneKey, setPhoneList, setPhoneToken, vaultInfo } from './sitelogins.ts';
+import { sameVaultName } from './onepass.ts';
 import { dismissAllOnMac } from './loginsonmac.ts';
 /** The channel id of the person's default computer (the one the phone pairs with), or null. */
 const defaultNode = (person: string | null) => {
@@ -844,8 +845,11 @@ export async function vaultRoute(ctx: Ctx, req: http.IncomingMessage, res: http.
       if (parts.length === 4 && parts[3] === 'vault') {
         if (body.tier !== 'free' && body.tier !== 'item') throw new Error('tier must be "free" or "item".');
         // An add, never a replacement: a vault of that name goes first (swipe to remove).
-        if (vaultsOf(person).some((v) => v.slug === slugOf(String(body.name ?? '')))) throw new Error(`${String(body.name)} is set up already: remove it first.`);
-        if (isOwnVault(person, slugOf(String(body.name ?? '').trim()))) return json(res, 409, { error: 'A Dreamshift vault already has that name. Pick another name.' });
+        // `slug`: the id the phone made and sealed with (phone apps of before send none: slugAsked).
+        const name = String(body.name ?? '').trim();
+        const slug = slugAsked(body.slug, name);
+        if (vaultsOf(person).some((v) => v.slug === slug || sameVaultName(v.name, name))) throw new Error(`${name} is set up already: remove it first.`);
+        if (isOwnVault(person, slug)) return json(res, 409, { error: 'A Dreamshift vault already has that name. Pick another name.' });
         // The phone's copy first (it must fit this phone's key), so a refused copy leaves nothing behind.
         const k = phoneKeyOf(person);
         if (!k || !isSealed(body.sealed, k.publicKey)) throw new Error('The sealed token does not fit this phone\'s key.');
@@ -855,9 +859,9 @@ export async function vaultRoute(ctx: Ctx, req: http.IncomingMessage, res: http.
           if (typeof body.token !== 'string') throw new Error('A vault that fills at once needs a read-only token for the server.');
           await checkOneVault(body.token.trim());
           const index = JSON.parse(JSON.stringify(await checkFreeToken(body.token.trim(), String(body.name ?? '')))) as unknown[];
-          putVault(person, { name: body.name, account: body.account, tier: 'free', token: body.token.trim(), index });
+          putVault(person, { slug, name: body.name, account: body.account, tier: 'free', token: body.token.trim(), index });
         }
-        return json(res, 200, { vault: vaultInfo(setPhoneToken(person, { name: body.name, account: body.account, sealed: body.sealed })) });
+        return json(res, 200, { vault: vaultInfo(setPhoneToken(person, { slug, name: body.name, account: body.account, sealed: body.sealed })) });
       }
       // A Dreamshift vault goes with the vault itself (Settings › Passwords and keys), never as a website-logins entry.
       if (parts.length === 4 && parts[3] === 'remove') {

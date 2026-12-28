@@ -14,7 +14,7 @@ import path from 'node:path';
 import { randomBytes } from 'node:crypto';
 import { type ItemChange, type ReleaseItem, changeLines, cleanChange, readChange, readRelease, sameItem } from './itemlogins.ts';
 import { hostMatch, siteOf } from './sitelogins.ts';
-import { type CardMeta, type CardSecrets, type ItemMeta, type ItemSecrets, slugOf } from './onepass.ts';
+import { type CardMeta, type CardSecrets, type ItemMeta, type ItemSecrets, oldSlugOf, sameVaultName, slugFits, slugOf } from './onepass.ts';
 import * as vs from './vaultsdk.ts';
 import { PAUSE_MS, limited, offline } from './vaulterrors.ts';
 import { trustedPhoneKey } from './macguardmac.ts';
@@ -55,20 +55,36 @@ const pausedNote = (name: string, slug: string) => `${name}: 1Password rate limi
 // the Keychain's own prompt instead.
 /** role item: synced to the server (one item per approval); free: the server reads it with its own read-only token,
  *  this Mac only makes the changes the person approves. */
-/** `name`: as it was set up (its slug and Keychain entry come from it, so it never changes); `title`: the vault's name
- *  in 1Password now, when it was renamed there (read by the sync, sent to the server, accepted in signed texts). */
+/** `slug`: the vault's id, made at its setup (onepass.ts slugOf) and kept: its Keychain entry and the sealed copies name
+ *  it. `name`: as it was set up; `title`: the vault's name in 1Password now, when it was renamed there (read by the sync,
+ *  sent to the server, accepted in signed texts). */
 /** `addedAt`: when the setup put its token here (this computer's time; missing on setups from before): a vault the
  *  person removed afterwards is forgotten here (items-forget), one set up again since stays. */
-type VaultRef = { name: string; account: string; role?: 'item' | 'free'; title?: string; addedAt?: number };
+type VaultRef = { slug: string; name: string; account: string; role?: 'item' | 'free'; title?: string; addedAt?: number };
 type VaultToken = VaultRef & { token: string };
 type Saved = { vaults: VaultRef[] };
+const SLUG = /^[a-z0-9][a-z0-9-]{0,62}$/;
 function loadVaults(): Saved {
+  let v: Saved;
   try {
-    const v = JSON.parse(fs.readFileSync(tokensFile(), 'utf8')) as Saved;
-    return { vaults: Array.isArray(v.vaults) ? v.vaults.filter((x) => typeof x?.name === 'string').map((x) => ({ name: x.name, account: String(x.account ?? ''), role: x.role === 'free' ? ('free' as const) : ('item' as const), ...(typeof x.title === 'string' && x.title && x.title !== x.name ? { title: x.title.slice(0, 100) } : {}), ...(typeof x.addedAt === 'number' ? { addedAt: x.addedAt } : {}) })) : [] };
+    v = JSON.parse(fs.readFileSync(tokensFile(), 'utf8')) as Saved;
   } catch {
     return { vaults: [] };
   }
+  let moved = false;
+  // A vault set up before 2026-12-28 has no slug in this list: its id is the rule of then (oldSlugOf), which its Keychain
+  // entry and its sealed copies name. Written once, so it never depends on that rule again (the fallback goes after
+  // 2027-06-30, when every computer has written its list).
+  const slugOfRecord = (x: VaultRef) => (typeof x.slug === 'string' && SLUG.test(x.slug) ? x.slug : ((moved = true), oldSlugOf(x.name)));
+  const s = { vaults: Array.isArray(v.vaults) ? v.vaults.filter((x) => typeof x?.name === 'string').map((x) => ({ slug: slugOfRecord(x), name: x.name, account: String(x.account ?? ''), role: x.role === 'free' ? ('free' as const) : ('item' as const), ...(typeof x.title === 'string' && x.title && x.title !== x.name ? { title: x.title.slice(0, 100) } : {}), ...(typeof x.addedAt === 'number' ? { addedAt: x.addedAt } : {}) })) : [] };
+  if (moved) {
+    try {
+      saveVaults(s);
+    } catch {
+      // read again next time
+    }
+  }
+  return s;
 }
 function saveVaults(s: Saved) {
   fs.mkdirSync(path.dirname(tokensFile()), { recursive: true });
@@ -101,17 +117,19 @@ function helperCall(cmd: string, input: Record<string, unknown>): Promise<Record
 // Vaults are known by account and name: two vaults of the same name in two 1Password accounts would share a slug (the
 // server knows vaults by slug only), so the setup refuses the second one and a slug that is ambiguous anyway (an older
 // list) is used for nothing. The Keychain entry is named "<account>/<slug>" (older setups: "<slug>").
-const keychainName = (v: VaultRef) => `${v.account}/${slugOf(v.name)}`;
-const sameSlug = (slug: string) => loadVaults().vaults.filter((x) => slugOf(x.name) === slug);
-/** Adds or replaces a vault (the setup script): its token into the Keychain, its name into the list. */
-export async function putToken(v: VaultToken): Promise<void> {
-  const slug = slugOf(v.name);
+const keychainName = (v: VaultRef) => `${v.account}/${v.slug}`;
+const sameSlug = (slug: string) => loadVaults().vaults.filter((x) => x.slug === slug);
+/** Adds or replaces a vault (the setup script): its token into the Keychain, its name into the list. A vault set up
+ *  here before keeps its id; a new one gets `slug` (the server's id for a vault of that name) or a new one (slugOf). */
+export async function putToken(input: Omit<VaultToken, 'slug'> & { slug?: string }): Promise<void> {
+  const slug = slugHere(input.name, input.account) ?? input.slug ?? slugOf(input.name);
+  const v: VaultToken = { ...input, slug };
   const clash = sameSlug(slug).find((x) => x.account !== v.account);
   if (clash) throw new Error(`"${clash.name}" (${clash.account}) is set up here already and has the same name as "${v.name}" (${v.account}). Dreamshift knows vaults by name: rename one of them in 1Password, then run the setup again.`);
   const r = await helperCall('token-put', { name: keychainName(v), token: v.token });
   if (r.ok !== true) throw new Error(String(r.error ?? 'The Keychain refused the token.'));
   const s = loadVaults();
-  s.vaults = [...s.vaults.filter((x) => !(slugOf(x.name) === slug && x.account === v.account)), { name: v.name, account: v.account, role: v.role ?? 'item', addedAt: Date.now() }];
+  s.vaults = [...s.vaults.filter((x) => !(x.slug === slug && x.account === v.account)), { slug, name: v.name, account: v.account, role: v.role ?? 'item', addedAt: Date.now() }];
   saveVaults(s);
   tokens.delete(keychainName(v));
 }
@@ -123,7 +141,7 @@ export async function forgetVault(slug: string, before: number): Promise<boolean
   if (!drop.length) return false;
   for (const v of drop) {
     await helperCall('token-del', { name: keychainName(v) });
-    await helperCall('token-del', { name: slugOf(v.name) }); // older setups
+    await helperCall('token-del', { name: v.slug }); // older setups
     tokens.delete(keychainName(v));
   }
   const s = loadVaults();
@@ -141,26 +159,30 @@ export async function forgetVault(slug: string, before: number): Promise<boolean
   return true;
 }
 export const hasItemVaults = () => loadVaults().vaults.length > 0;
-/** The setup's `--phone`: this Mac's token for a vault (to seal it to the iPhone). */
-export async function tokenForSetup(name: string, account: string): Promise<string | null> {
-  const v = loadVaults().vaults.find((x) => slugOf(x.name) === slugOf(name) && x.account === account);
-  return v ? getToken(v) : null;
+/** The setup's `--phone`: this Mac's id and token for a vault (to seal it to the iPhone). */
+export async function tokenForSetup(name: string, account: string): Promise<{ slug: string; token: string } | null> {
+  const slug = slugHere(name, account);
+  const v = slug ? sameSlug(slug).find((x) => x.account === account) : undefined;
+  const token = v ? await getToken(v) : null;
+  return v && token ? { slug: v.slug, token } : null;
 }
+/** The id this Mac keeps a vault of that name and account under (the setup seals with it), or none. */
+export const slugHere = (name: string, account: string) => loadVaults().vaults.find((x) => x.account === account && (sameVaultName(x.name, name) || slugFits(name, x.slug)))?.slug;
 /** The vaults this Mac can change (item and free), by slug: the server refuses a change in another one early. A slug
  *  two accounts share is left out. */
-export const changeable = () => [...new Set(loadVaults().vaults.map((v) => slugOf(v.name)))].filter((s) => sameSlug(s).length === 1);
+export const changeable = () => [...new Set(loadVaults().vaults.map((v) => v.slug))].filter((s) => sameSlug(s).length === 1);
 /** Tokens read from the Keychain, kept in this process's memory only. */
 const tokens = new Map<string, string>();
 let getToken = async (ref: VaultRef): Promise<string | null> => {
   const name = keychainName(ref);
   if (tokens.has(name)) return tokens.get(name)!;
   let r = await helperCall('token-get', { name });
-  if (r.ok !== true) r = await helperCall('token-get', { name: slugOf(ref.name) });
+  if (r.ok !== true) r = await helperCall('token-get', { name: ref.slug });
   if (r.ok !== true || typeof r.token !== 'string') return null;
   tokens.set(name, r.token);
   return r.token;
 };
-export const _setGetToken = (fn: (slug: string, account: string) => Promise<string | null>) => void (getToken = (ref) => fn(slugOf(ref.name), ref.account));
+export const _setGetToken = (fn: (slug: string, account: string) => Promise<string | null>) => void (getToken = (ref) => fn(ref.slug, ref.account));
 /** The vault of this slug with its token. `label`: the vault a signed text names (name and account) must be this one. */
 async function vaultOf(slug: string, label?: { name: string; account: string }): Promise<{ v?: VaultToken; error?: string }> {
   const vs = sameSlug(slug);
@@ -193,7 +215,7 @@ async function allTokens(role?: 'item' | 'free'): Promise<VaultToken[]> {
   const out: VaultToken[] = [];
   for (const v of loadVaults().vaults) {
     if (role && (v.role ?? 'item') !== role) continue;
-    const slug = slugOf(v.name);
+    const slug = v.slug;
     if (sameSlug(slug).length > 1) {
       console.log(`[items] ${v.name} (${v.account}) shares its name with a vault of another account: not synced (rename one in 1Password)`);
       continue;
@@ -251,7 +273,7 @@ export async function shareWithPhone(m: Record<string, unknown>, send: Send, now
   const key = trustedLoginsKey(m.key);
   const needs = Array.isArray(m.phoneNeeds) ? m.phoneNeeds.filter((x): x is string => typeof x === 'string') : [];
   if (!key || !config || !needs.length) return 0;
-  const out: { name: string; account: string; sealed: unknown; addedAt?: number }[] = [];
+  const out: { slug: string; name: string; account: string; sealed: unknown; addedAt?: number }[] = [];
   for (const slug of needs) {
     // One try per vault and key an hour (a refused copy is not sent again with every round).
     const k = `${slug}|${key}`;
@@ -259,7 +281,7 @@ export async function shareWithPhone(m: Record<string, unknown>, send: Send, now
     const { v } = await vaultOf(slug);
     if (!v) continue;
     shared.set(k, now);
-    out.push({ name: v.name, account: v.account, sealed: seal(key, v.token, aadFor('keep', config.person, slug)), ...(v.addedAt ? { addedAt: v.addedAt } : {}) });
+    out.push({ slug, name: v.name, account: v.account, sealed: seal(key, v.token, aadFor('keep', config.person, slug)), ...(v.addedAt ? { addedAt: v.addedAt } : {}) });
   }
   if (out.length) send({ t: 'items-share', vaults: out });
   return out.length;
@@ -307,7 +329,7 @@ export async function syncNow(send: Send, only?: string): Promise<void> {
   syncing = true;
   try {
     for (const v of await allTokens('item')) {
-      const slug = slugOf(v.name);
+      const slug = v.slug;
       if (only && only !== slug) continue;
       const t = Date.now();
       if ((pausedUntil.get(slug) ?? 0) > t) continue;
@@ -320,7 +342,7 @@ export async function syncNow(send: Send, only?: string): Promise<void> {
         if (r.failed && limited(new Error(r.failed))) pause(slug);
         const title = typeof r.title === 'string' && r.title.trim() ? r.title.trim().slice(0, 100) : undefined;
         if (title) keepTitle(v, title);
-        send({ t: 'items-sync', vaults: [{ name: v.name, account: v.account, ...(v.addedAt ? { addedAt: v.addedAt } : {}), ...(title ? { title } : {}), index: r.index, cards: r.cards, full: true }] });
+        send({ t: 'items-sync', vaults: [{ slug, name: v.name, account: v.account, ...(v.addedAt ? { addedAt: v.addedAt } : {}), ...(title ? { title } : {}), index: r.index, cards: r.cards, full: true }] });
         seen.set(slug, new Map(Object.entries(r.known)));
         try {
           saveSeen();

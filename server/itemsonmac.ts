@@ -220,9 +220,9 @@ export async function onItemsEvent(person: string | null, m: Record<string, unkn
     // reads, changes and lists these vaults on its own, also while the Mac is offline. Only boxes for the phone key
     // the server has are taken (setPhoneToken checks).
     for (const raw of Array.isArray(m.vaults) ? m.vaults.slice(0, 50) : []) {
-      const v = raw as { name?: unknown; account?: unknown; sealed?: unknown };
+      const v = raw as { slug?: unknown; name?: unknown; account?: unknown; sealed?: unknown };
       try {
-        setPhoneToken(p, { name: v.name, account: v.account, sealed: v.sealed, addedAt: (raw as { addedAt?: unknown }).addedAt }, true);
+        setPhoneToken(p, { slug: v.slug, name: v.name, account: v.account, sealed: v.sealed, addedAt: (raw as { addedAt?: unknown }).addedAt }, true);
         console.log(`[logins] ${p || 'single'}: the computer shared ${String(v.name).slice(0, 60)} with the phone`);
       } catch (e) {
         console.log(`[logins] ${p || 'single'}: the computer's copy of ${String(v.name).slice(0, 60)} for the phone was refused (${(e as Error).message})`);

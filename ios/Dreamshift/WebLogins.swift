@@ -109,12 +109,19 @@ enum LoginsKey {
         return secrets
     }
 
-    /// A vault's slug from its name (server/onepass.ts slugOf): lower case, compatibility-decomposed, every run of other
-    /// characters one "-". The sealed box's AAD names the slug, so a vault name the server shows must have it.
-    static func slugOf(_ name: String) -> String {
+    /// A new vault's slug from its name (server/onepass.ts slugOf, kit/lib/letters.mjs vaultSlug): accents off, letters
+    /// like ø, ł, ß spelled out, lower case, every run of other characters one "-" ("Groß" → gross). The sealed box's AAD
+    /// names it. Made once, at the setup, and kept: the server's slug of a vault is its id (web/vaultslug.cases.json).
+    static func slugOf(_ name: String) -> String { idOf(CatalogRules.asciiLower(name)) }
+    /// The rule before 2026-12-28, which dropped those letters ("Groß" → gro): vaults set up then keep that id.
+    static func oldSlugOf(_ name: String) -> String {
+        idOf(String(String.UnicodeScalarView(name.lowercased().decomposedStringWithCompatibilityMapping.unicodeScalars.filter { !(0x300...0x36F).contains($0.value) })))
+    }
+    /// Whether a vault's name is its slug's own (either rule): a name that is not is shown with the slug.
+    static func slugFits(_ name: String, _ slug: String) -> Bool { slugOf(name) == slug || oldSlugOf(name) == slug }
+    private static func idOf(_ folded: String) -> String {
         var out = ""
-        for u in name.lowercased().decomposedStringWithCompatibilityMapping.unicodeScalars {
-            if (0x300...0x36F).contains(u.value) { continue } // accents drop (onepass.ts slugOf: privat-geschutzt)
+        for u in folded.unicodeScalars {
             if (97...122).contains(u.value) || (48...57).contains(u.value) { out.unicodeScalars.append(u) } else if !out.hasSuffix("-") { out += "-" }
         }
         while out.hasPrefix("-") { out.removeFirst() }
@@ -240,7 +247,7 @@ struct LoginGrantItem: Codable, Identifiable {
     var opens: [String] {
         (sealed ?? [:]).keys.sorted().map { slug in
             guard let n = vaultNames?[slug], !n.isEmpty else { return slug }
-            return LoginsKey.slugOf(n) == slug ? n : "\(n) (\(slug))"
+            return LoginsKey.slugFits(n, slug) ? n : "\(n) (\(slug))"
         }
     }
 }
@@ -694,7 +701,7 @@ struct AddVaultSheet: View {
             let vs = try await OnePassword.shared.vaults(token: token.trimmingCharacters(in: .whitespacesAndNewlines)).compactMap { $0["title"] as? String }
             // One service account per vault: a token that reaches several vaults is never taken.
             guard vs.count == 1 else { throw APIError.http(0, vs.isEmpty ? tr("This token reads no vault.") : tr("This token reads {n} vaults. Make a service account for one vault only.", ["n": vs.count])) }
-            if page.vaults.contains(where: { $0.slug == LoginsKey.slugOf(vs[0]) }) { throw APIError.http(0, tr("{name} is set up already.", ["name": vs[0]])) }
+            if page.vaults.contains(where: { $0.slug == LoginsKey.slugOf(vs[0]) || $0.name.trimmingCharacters(in: .whitespaces).lowercased() == vs[0].trimmingCharacters(in: .whitespaces).lowercased() }) { throw APIError.http(0, tr("{name} is set up already.", ["name": vs[0]])) }
             found = vs
             pick = vs[0]
         } catch { self.error = error.localizedDescription }
@@ -712,7 +719,8 @@ struct AddVaultSheet: View {
             let sealed = try LoginsKey.seal(t, to: mine, .keep, person: page.person, vault: slug)
             // Its token stays here for reading and changes: never handed to Dreamshift (the free tier sends a read-only one).
             ItemVaults.add(page.person, [slug])
-            var body: [String: Any] = ["name": pick, "account": account, "tier": free ? "free" : "item", "sealed": sealed.dict]
+            // `slug`: the id this phone sealed with (the server keeps it; sitelogins.ts slugAsked).
+            var body: [String: Any] = ["slug": slug, "name": pick, "account": account, "tier": free ? "free" : "item", "sealed": sealed.dict]
             if free { body["token"] = readOnly.trimmingCharacters(in: .whitespacesAndNewlines) }
             _ = try await api.send("/api/vault/logins/vault", method: "POST", body: body, timeout: 60)
             var text = tr("{name} is added.", ["name": pick])
@@ -740,7 +748,7 @@ extension API {
     /// `fields` go straight to the server, which makes the manager's token of them, checks that it reads the vault and
     /// keeps it there; never stored or logged on the phone.
     func siteLoginsAddFreeOther(manager: String, name: String, account: String, fields: [String: String]) async throws -> (name: String, items: Int) {
-        let o = try JSONSerialization.jsonObject(with: await send("/api/site-logins/vault", method: "POST", body: ["name": name, "account": account, "tier": "free", "manager": manager, "fields": fields], timeout: 90)) as? [String: Any]
+        let o = try JSONSerialization.jsonObject(with: await send("/api/site-logins/vault", method: "POST", body: ["slug": LoginsKey.slugOf(name), "name": name, "account": account, "tier": "free", "manager": manager, "fields": fields], timeout: 90)) as? [String: Any]
         let v = o?["vault"] as? [String: Any]
         return (v?["name"] as? String ?? name, v?["items"] as? Int ?? 0)
     }

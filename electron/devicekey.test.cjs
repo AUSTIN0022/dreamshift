@@ -78,6 +78,20 @@ test('the same boxes, codes and checks as the server and the Mac', async () => {
   assert.equal(dk.readUnpairOf(g.pub, 'other', text, g.sign(text)), null);
 });
 
+test('vault slugs: the shared cases, and a vault set up before keeps its name in the dialog', async () => {
+  for (const c of require('../web/vaultslug.cases.json').slugs) {
+    assert.equal(dk.slugOf(c.name), c.slug, c.name);
+    assert.equal(dk.oldSlugOf(c.name), c.old, c.name);
+  }
+  const mac = await import('../server/loginsmac.ts');
+  // "Søren" set up before 2026-12-28 is s-ren: named plainly, like one set up since (soren); another name says the slug.
+  for (const [slug, name, shown] of [['s-ren', 'Søren', 'Søren'], ['soren', 'Søren', 'Søren'], ['s-ren', 'Work', 'Work (s-ren)']]) {
+    const m = { ...askMsg(key().pub, 'alice', slug), vaultNames: { [slug]: name } };
+    assert.equal(dk.readAsk(m).vaultNames[slug], shown);
+    assert.deepEqual(dk.readAsk(m), mac.readAsk(m));
+  }
+});
+
 test('the request and its words: the Mac\'s own checks and texts', async () => {
   const mac = await import('../server/loginsmac.ts');
   const k = key();

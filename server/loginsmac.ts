@@ -13,7 +13,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { createRequire } from 'node:module';
-import { slugOf } from './onepass.ts';
+import { slugFits } from './onepass.ts';
 import { clip } from '../web/imagerefs.ts';
 import { type Sealed, SEALED_V, aadFor, open, seal } from './sealed.ts';
 import { cardLine, loginLine, secretLine, sourceOf } from './macprompt.ts';
@@ -159,7 +159,7 @@ export function readAsk(m: Record<string, unknown>): LoginsAsk | null {
   for (const slug of Object.keys(sealed)) {
     if (typeof names[slug] !== 'string') return null;
     const n = str(names[slug], 100).replace(/[\r\n]+/g, ' ').trim();
-    vaultNames[slug] = n && slugOf(n) === slug ? n : n ? `${n} (${slug})` : slug;
+    vaultNames[slug] = n && slugFits(n, slug) ? n : n ? `${n} (${slug})` : slug;
   }
   // Which password manager reads each vault (only for the sheet's text; a name we do not know is left out).
   const given2 = m.managers && typeof m.managers === 'object' ? (m.managers as Record<string, unknown>) : {};
@@ -293,7 +293,7 @@ export function readShare(m: Record<string, unknown>): { person: string; vaults:
     if (typeof v?.slug !== 'string' || !SLUG.test(v.slug) || !['free', 'approval', 'never'].includes(String(v.level))) return null;
     if (!s || s.v !== SEALED_V || typeof s.epk !== 'string' || typeof s.box !== 'string' || s.box.length > 8000 || s.epk.length > 200) return null;
     const n = str(v.name, 100).replace(/[\r\n]+/g, ' ').trim();
-    vaults.push({ slug: v.slug, name: n && slugOf(n) === v.slug ? n : n ? `${n} (${v.slug})` : v.slug, level: v.level as ShareVault['level'], keepMac: { v: SEALED_V, epk: s.epk, box: s.box, kid: str(s.kid, 40) } });
+    vaults.push({ slug: v.slug, name: n && slugFits(n, v.slug) ? n : n ? `${n} (${v.slug})` : v.slug, level: v.level as ShareVault['level'], keepMac: { v: SEALED_V, epk: s.epk, box: s.box, kid: str(s.kid, 40) } });
   }
   return vaults.length ? { person: m.person, vaults } : null;
 }

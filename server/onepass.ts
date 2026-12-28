@@ -18,8 +18,10 @@ export type ItemMeta = { id: string; title: string; hosts: string[]; user?: stri
 /** The secrets of one item: memory only. `otp` is the otpauth URI or base32 secret of its one-time-password field. */
 export type ItemSecrets = { username?: string; password?: string; otp?: string };
 
-/** Dreamshift's id for a vault (file names, the sealed token's AAD): "Server Prod (Freigabe)" → server-prod-freigabe, "Privat · geschützt" → privat-geschutzt. */
-export const slugOf = (name: string) => name.toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40) || 'vault';
+/** Dreamshift's id for a new vault (file names, the sealed token's AAD): "Server Prod (Freigabe)" → server-prod-freigabe,
+ *  "Groß" → gross. Made once and kept (kit/lib/letters.mjs vaultSlug); `oldSlugOf` is the rule vaults set up before
+ *  2026-12-28 keep, `slugFits` whether a name is its slug's own under either. */
+export { vaultSlug as slugOf, oldVaultSlug as oldSlugOf, vaultSlugFits as slugFits } from '../kit/lib/letters.mjs';
 /** Whether a vault set up as `had` is the one named `name` again, not another whose name only gives the same id
  *  (every name in Cyrillic, Japanese, … gives "vault"). Pure. */
 export const sameVaultName = (had: string, name: string) => had.trim().toLowerCase() === name.trim().toLowerCase();

@@ -53,7 +53,7 @@ import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { aadFor, isMacKeyText, keyCode, seal } from '../server/sealed.ts';
 import { checkSigned } from '../server/macguardsig.ts';
-import { parseCard, parseCardList, parseList, sameVaultName, slugOf, type CardMeta, type ItemMeta } from '../server/onepass.ts';
+import { parseCard, parseCardList, parseList, sameVaultName, slugFits, slugOf, type CardMeta, type ItemMeta } from '../server/onepass.ts';
 import { type ManagerId, decodeToken, encodeToken, isManagerId, labelOf, managerFor } from '../server/pwmanagers.ts';
 
 type Want = { tier: 'free' | 'request' | 'item'; account: string; vault: string; manager: ManagerId };
@@ -188,6 +188,10 @@ function op(args: string[]): Promise<string> {
 const status = await api('GET', '/api/site-logins');
 if (!status.available) fail('This Dreamshift has no website logins (server mode only).');
 const person: string = status.person ?? '';
+const known = (status.vaults ?? []) as { slug: string; name: string; tier: string }[];
+/** A vault's id: the one it has on the server under that name (set up before; its sealed copies name it), else a new
+ *  one (slugOf). Sent along, so the server keeps it as the setup sealed it (sitelogins.ts slugAsked). */
+const slugFor = (name: string) => known.find((v) => sameVaultName(v.name, name) || slugFits(name, v.slug))?.slug ?? slugOf(name);
 let phoneKey: string | null = null;
 // On-request vaults need the iPhone key; item vaults work on this Mac alone (no iPhone at all). A paired iPhone gets
 // its copy of an item vault's token right away here, or later from this Mac by itself (companion mode, items-share).
@@ -252,25 +256,27 @@ if (wants.some((w) => w.tier === 'request') && mac && !noMac && !reindex) {
   }
 }
 
-const { putToken, tokenForSetup } = await import('../server/macitemlogins.ts');
+const { putToken, slugHere, tokenForSetup } = await import('../server/macitemlogins.ts');
 for (const w of wants.filter((x) => x.tier === 'item')) {
   console.log(`\n${w.vault} (${w.account}): one item per approval (this Mac and the iPhone read and write it themselves)`);
   if (dry) continue;
   let token: string;
+  // The id this Mac keeps the vault under (one set up here before), else the server's for that name.
+  let slug = slugHere(w.vault, w.account) ?? slugFor(w.vault);
   if (phoneOnly) {
     // Only hand this Mac's existing token to the iPhone (no new service account).
     const t = await tokenForSetup(w.vault, w.account);
     if (!t) fail(`  this Mac has no token for ${w.vault}: run the setup without --phone for it.`);
-    token = t;
+    ({ slug, token } = t);
   } else {
     // A vault of the same name in another tier is replaced (its token on the server, or its sealed token).
-    const had = (status.vaults as { slug: string; name: string; tier: string }[] | undefined)?.find((v) => v.slug === slugOf(w.vault) && v.tier !== 'item');
+    const had = known.find((v) => v.slug === slug && v.tier !== 'item');
     // Another vault whose name only gives the same id (every name in Cyrillic, Japanese, … gives "vault"): never removed.
     if (had && !sameVaultName(had.name, w.vault)) fail(`  "${had.name}" is set up already with the same id as "${w.vault}" (${had.slug}). Rename one of them in 1Password, or remove "${had.name}" first, then run this again.`);
     const name = `${prefix} ${person || os.userInfo().username} ${w.vault}`.slice(0, 60);
     token = (await op(['service-account', 'create', name, '--vault', `${w.vault}:read_items,write_items`, '--raw', '--account', w.account, ...(expires ? ['--expires-in', expires] : [])])).trim();
     if (!token.startsWith('ops_')) fail('  op did not return a service-account token: nothing was kept.');
-    await putToken({ name: w.vault, account: w.account, token, role: 'item' });
+    await putToken({ slug, name: w.vault, account: w.account, token, role: 'item' });
     // Only now, with the new token kept: a step above that fails leaves the vault of the same name as it was.
     if (had) (await api('POST', '/api/site-logins/remove', { slug: had.slug, keepOnComputer: true }), console.log(`  removed the ${had.tier} vault of the same name on the server`));
     console.log(`  service account "${name}" made (read + write, this vault only${expires ? `, expires in ${expires}` : ''}); its token is in this Mac's Keychain. The Mac lists the vault for agents within 3 minutes.`);
@@ -281,7 +287,7 @@ for (const w of wants.filter((x) => x.tier === 'item')) {
     console.log('  no iPhone yet: this Mac reads and writes it alone (a paired iPhone gets its copy from this Mac by itself)');
     continue;
   }
-  await api('POST', '/api/site-logins/phone-token', { name: w.vault, account: w.account, sealed: seal(phoneKey, token, aadFor('keep', person, slugOf(w.vault))) });
+  await api('POST', '/api/site-logins/phone-token', { slug, name: w.vault, account: w.account, sealed: seal(phoneKey, token, aadFor('keep', person, slug)) });
   console.log('  the iPhone can read and change it now too (sealed to its key; only the iPhone opens it, after Face ID)');
 }
 for (const w of wants.filter((x) => x.tier !== 'item' && x.manager !== 'onepassword')) {
@@ -294,7 +300,7 @@ for (const w of wants.filter((x) => x.tier !== 'item' && x.manager !== 'onepassw
   const token = await otherToken(w);
   if (w.tier === 'free') {
     // The server checks the token by reading the vault; its list (no secrets) is the index.
-    const r = await api('POST', '/api/site-logins/vault', { name: w.vault, account: w.account, tier: 'free', manager: w.manager, token });
+    const r = await api('POST', '/api/site-logins/vault', { slug: slugFor(w.vault), name: w.vault, account: w.account, tier: 'free', manager: w.manager, token });
     console.log(`  on the server: ${r.vault?.name} (free, ${labelOf(w.manager)}, ${r.vault?.items ?? '?'} logins)`);
     continue;
   }
@@ -308,12 +314,13 @@ for (const w of wants.filter((x) => x.tier !== 'item' && x.manager !== 'onepassw
   console.log(`  ${index.length} login items with a website, ${cards.length} credit card${cards.length === 1 ? '' : 's'}`);
   if (dry) continue;
   if (reindex) {
-    const r = await api('POST', '/api/site-logins/index', { name: w.vault, index, cards });
+    const r = await api('POST', '/api/site-logins/index', { slug: slugFor(w.vault), name: w.vault, index, cards });
     console.log(`  on the server: ${r.vault?.name} (${r.vault?.items ?? '?'} logins, ${r.vault?.cards ?? 0} cards)`);
     continue;
   }
-  const aad = aadFor('release', person, slugOf(w.vault));
-  const body = { name: w.vault, account: w.account, tier: 'request', manager: w.manager, sealed: seal(phoneKey!, token, aad), ...(macKey ? { sealedMac: seal(macKey, token, aad) } : {}), tokenHash: createHash('sha256').update(token, 'utf8').digest('hex'), index, cards };
+  const slug = slugFor(w.vault);
+  const aad = aadFor('release', person, slug);
+  const body = { slug, name: w.vault, account: w.account, tier: 'request', manager: w.manager, sealed: seal(phoneKey!, token, aad), ...(macKey ? { sealedMac: seal(macKey, token, aad) } : {}), tokenHash: createHash('sha256').update(token, 'utf8').digest('hex'), index, cards };
   const r = await api('POST', '/api/site-logins/vault', body);
   console.log(`  on the server: ${r.vault?.name} (on request, ${labelOf(w.manager)}, sealed to the iPhone${macKey ? ' and this Mac' : ''}, ${r.vault?.items ?? '?'} logins)`);
 }
@@ -332,7 +339,7 @@ for (const w of wants.filter((x) => x.tier !== 'item' && x.manager === 'onepassw
   console.log(`  ${cards.length} credit card${cards.length === 1 ? '' : 's'}${cards.length ? `: ${cards.map((c) => `${c.title} •••• ${c.last4}`).join(', ')}` : ''}${cards.length && w.tier === 'free' ? ' (cards fill only from on-request vaults)' : ''}`);
   if (dry) continue;
   if (reindex) {
-    const r = await api('POST', '/api/site-logins/index', { name: w.vault, index, cards });
+    const r = await api('POST', '/api/site-logins/index', { slug: slugFor(w.vault), name: w.vault, index, cards });
     console.log(`  on the server: ${r.vault?.name} (${r.vault?.items ?? '?'} logins, ${r.vault?.cards ?? 0} cards)`);
     continue;
   }
@@ -340,12 +347,13 @@ for (const w of wants.filter((x) => x.tier !== 'item' && x.manager === 'onepassw
   const token = (await op(['service-account', 'create', name, '--vault', `${w.vault}:read_items`, '--raw', '--account', w.account, ...(expires ? ['--expires-in', expires] : [])])).trim();
   if (!token.startsWith('ops_')) fail('  op did not return a service-account token: nothing was sent.');
   console.log(`  service account "${name}" made (read only, this vault only${expires ? `, expires in ${expires}` : ''})`);
-  const body = w.tier === 'free' ? { name: w.vault, account: w.account, tier: 'free', token, index, cards } : { name: w.vault, account: w.account, tier: 'request', sealed: seal(phoneKey!, token, aadFor('release', person, slugOf(w.vault))), ...(macKey ? { sealedMac: seal(macKey, token, aadFor('release', person, slugOf(w.vault))) } : {}), tokenHash: createHash('sha256').update(token, 'utf8').digest('hex'), index, cards };
+  const slug = slugFor(w.vault);
+  const body = w.tier === 'free' ? { slug, name: w.vault, account: w.account, tier: 'free', token, index, cards } : { slug, name: w.vault, account: w.account, tier: 'request', sealed: seal(phoneKey!, token, aadFor('release', person, slug)), ...(macKey ? { sealedMac: seal(macKey, token, aadFor('release', person, slug)) } : {}), tokenHash: createHash('sha256').update(token, 'utf8').digest('hex'), index, cards };
   const r = await api('POST', '/api/site-logins/vault', body);
   if (w.tier === 'free') {
     // Changes the person approves (login_change) run on this Mac with a token of its own.
     const rw = (await op(['service-account', 'create', `${name} Mac`.slice(0, 60), '--vault', `${w.vault}:read_items,write_items`, '--raw', '--account', w.account, ...(expires ? ['--expires-in', expires] : [])])).trim();
-    if (rw.startsWith('ops_')) (await putToken({ name: w.vault, account: w.account, token: rw, role: 'free' }), console.log('  a read + write token for approved changes is in this Mac\'s Keychain'));
+    if (rw.startsWith('ops_')) (await putToken({ slug: r.vault?.slug ?? slug, name: w.vault, account: w.account, token: rw, role: 'free' }), console.log('  a read + write token for approved changes is in this Mac\'s Keychain'));
   }
   console.log(`  on the server: ${r.vault?.name} (${r.vault?.tier === 'free' ? 'free' : `on request, sealed to the iPhone${macKey ? ' and this Mac' : ''}`}, ${r.vault?.items ?? '?'} logins)`);
 }

@@ -121,12 +121,27 @@ async function setup() {
   sl.setPhoneKey('alice', phone.pub, undefined);
   sl.putVault('alice', { name: 'Server', account: 'biz.1password.eu', tier: 'free', token: FREE_TOKEN });
   for (const name of ['Server Prod (Freigabe)', 'Privat (auf Anfrage)']) {
-    const slug = sl.slugOf(name);
+    const slug = op.slugOf(name);
     const index = op.parseList(await fakeOp(vaults[name].token, ['item', 'list', '--vault', name]));
     sl.putVault('alice', { name, account: 'x', tier: 'request', sealed: sealed.seal(phone.pub, vaults[name].token, sealed.aadFor('release', 'alice', slug)), tokenHash: sl.tokenHashOf(vaults[name].token), index });
   }
   opCalls.length = 0;
 }
+
+test('a vault keeps the id it was set up with: a new one gets the folded id, a device of before the rule it sealed with', async () => {
+  await setup();
+  const tok = `ops_${'G'.repeat(60)}`;
+  const onRequest = (name: string, slug?: string) => sl.putVault('alice', { ...(slug ? { slug } : {}), name, account: 'x', tier: 'request', sealed: sealed.seal(phone.pub, tok, sealed.aadFor('release', 'alice', slug ?? op.oldSlugOf(name))), tokenHash: sl.tokenHashOf(tok) });
+  // A setup of before 2026-12-28 names no slug and sealed with the rule of then.
+  assert.equal(onRequest('Groß').slug, 'gro');
+  assert.equal(onRequest('Søren', op.slugOf('Søren')).slug, 'soren');
+  // Never a second vault of that name under the new id: the one set up before keeps its id (its token names it).
+  assert.throws(() => onRequest('Groß', 'gross'), /Groß is set up already \(gro\)/);
+  // A free vault set up again from the browser (the new id) stays the one it was.
+  sl.putVault('alice', { name: 'Ærø', account: '', tier: 'free', token: FREE_TOKEN });
+  assert.equal(sl.putVault('alice', { slug: op.slugOf('Ærø'), name: 'Ærø', account: '', tier: 'free', token: FREE_TOKEN }).slug, 'r');
+  assert.equal(sl.vaultsOf('alice').filter((v) => v.name === 'Ærø').length, 1);
+});
 
 /** The fake phone approves: opens each sealed token of the request with its private key. */
 function phoneApprove(grantId: string) {
@@ -595,7 +610,7 @@ test('a removed on-request vault: its running approval no longer fills', async (
   assert.equal((await phoneApprove(g.id)).state, 'active');
   assert.ok(!(await pending).isError);
   assert.equal(b.state.fills.length, 1);
-  assert.equal(sl.removeVault('alice', sl.slugOf('Privat (auf Anfrage)')), true);
+  assert.equal(sl.removeVault('alice', op.slugOf('Privat (auf Anfrage)')), true);
   assert.equal(sl.getLoginGrant(g.id)?.state, 'ended');
   assert.equal(sl.getLoginGrant(g.id)?.endedBy, 'vault');
   await flow.loginFill(ctx, { reason: 'again' }, 'login', { ...b.deps, waitMs: 10 });
