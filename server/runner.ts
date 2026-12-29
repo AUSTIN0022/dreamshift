@@ -6711,7 +6711,16 @@ async function settleTurn(taskId: string, run: Run) {
     const to = await pickSubscription({ ...task, providerRetryAt }, from.id);
     const model = to && await modelOn(to, task);
     const cur = getTask(taskId);
-    if (!cur || cur.status === 'archived' || cur.provider !== previousProvider || turnSuperseded(taskId, run)) return;
+    if (!cur || cur.status === 'archived' || turnSuperseded(taskId, run)) return;
+    const text = `${from.name} could not finish the turn. Continue where you stopped and check which actions already completed.`;
+    // Its provider changed during the search (the person's pick, moveUp): it goes on there.
+    if (cur.provider !== previousProvider) {
+      setTries(taskId, 'crash', null);
+      updateTask(taskId, { providerRetryAt });
+      goOn();
+      await send(taskId, text, 'continue', 'system', undefined, { resume: true });
+      return;
+    }
     if (to && model !== null) {
       setTries(taskId, 'crash', null);
       const back = backOf({ ...task, providerRetryAt }, from, to, retryAt);
@@ -6719,7 +6728,6 @@ async function settleTurn(taskId: string, run: Run) {
       // Back once its cooldown is over (moveUp checks it has room); the 30 s tick still runs as before.
       if (back && passes) wakeAt(taskId, { reason: 'return', at: retryAt });
       activity(taskId, 'provider', `Moved from ${from.name} to ${to.name} after a failed turn`);
-      const text = `${from.name} could not finish the turn. Continue where you stopped and check which actions already completed.`;
       addEvent(taskId, { kind: 'user', text, by: 'system', mode: 'continue', resume: true });
       goOn();
       await runTurn(getTask(taskId)!, text, 'continue', 'system');
