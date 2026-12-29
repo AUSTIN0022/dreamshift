@@ -37,7 +37,7 @@ import { NEW_TODO, TODOS_EVENT } from "./Todos.tsx";
 import { record, undoable, undoNewChat } from "./undo.ts";
 import { clip } from "../shared/text/clip.ts";
 import { langLocale, serverText, t, useT } from "./i18n.ts";
-import { isTyping, inField, inOverlay, ownEsc, escUsed } from "./typing.ts";
+import { isTyping, inField, inOverlay, ownEsc, escUsed, ownEnter } from "./typing.ts";
 import "./css/todos-simple.css";
 
 /** After an undo: every list of to-dos loads again (this page, the sidebar). */
@@ -67,7 +67,6 @@ import { PriorityIcon } from "./PriorityIcon.tsx";
 import { TODOS_WHO, TODOS_ORDER, TODOS_GROUP, TODOS_DISPLAY, TODO_KEYS, keysReach, blockState, byIdOf, nextStatus, waitsFor, type Blocking } from "./issues.ts";
 import { BlockedBy, WaitChip } from "./IssueBlockers.tsx";
 
-const DAY = 86_400_000;
 /** The service says the person's settings changed (web/App.tsx sends it). */
 const SETTINGS_EVENT = "taskdesk:settings";
 
@@ -686,7 +685,7 @@ export function IssuesPage({ tasks, tasksLoaded = true, multi, onOpenTask, remov
         if (s.open) return take(), setOpen(null);
         return;
       }
-      if (typing()) return;
+      if (typing() || ownEnter(e)) return;
       const i = s.data?.issues.find((x) => x.id === s.sel);
       const k = e.key;
       const move = (d: number) => {
