@@ -179,7 +179,7 @@ writeProviderKey('sam', 'OPENAI_API_KEY', 'oa-sam-secret');
 
 const store = await import('./store.ts');
 const accounts = await import('./accounts.ts');
-const { send, stop, cancelQueued, sendNow, isRunning, runJobNow } = await import('./runner.ts');
+const { send, stop, cancelQueued, sendNow, isRunning, runJobNow, notRead } = await import('./runner.ts');
 const { callApi } = await import('./tools.ts');
 const { stopNoteText } = await import('./stopnote.ts');
 const { unitForTask } = await import('./runas.ts');
@@ -361,11 +361,14 @@ describe('a message after Stop', { concurrency: true }, () => {
       // When
       stop(id);
       await until('the second turn ended', () => !isRunning(id));
-      // Then: both wait, in order; the turn's own message does not. The next turn reads each once.
-      assert.deepEqual({ waiting: waiting(), queued: userEv(id, 'keep the old logo')?.queued }, { waiting: ['keep the old logo', 'and in Rome'], queued: true });
+      // Then: both wait, in order; the turn's own message does not, once Claude Code has it. Codex exec has it only once
+      // it read it: before that it waits too. The next turn reads each once.
+      const own = engine === 'codex' ? ['what is the weather'] : [];
+      assert.deepEqual({ waiting: waiting(), queued: userEv(id, 'keep the old logo')?.queued }, { waiting: ['keep the old logo', ...own, 'and in Rome'], queued: true });
       void send(id, 'Continue.', 'continue', 'person', undefined, SAM);
       await until('the agent read the next message', () => reads(engine, unit, 2).length > 0);
-      assert.equal(flat(reads(engine, unit, 2).join(' ')), noted(['what is the weather'], 'keep the old logo and in Rome Continue.'));
+      // Codex never read its message, so the Stop ended nothing (no note) and the message goes along (#8168).
+      assert.equal(flat(reads(engine, unit, 2).join(' ')), engine === 'codex' ? 'keep the old logo what is the weather and in Rome Continue.' : noted(['what is the weather'], 'keep the old logo and in Rome Continue.'));
       // Once read, a Stop does not queue them again.
       await until('its first step is in the chat', () => store.getEvents(id).filter((e) => e.kind === 'tool').length === 2);
       stop(id);
@@ -505,6 +508,54 @@ describe('a message queued when the session fails', { concurrency: true }, () =>
     stop(id);
     await until('no turn runs', () => !isRunning(id));
   });
+});
+
+// #7313: until Claude Code confirms the turn's own message (its replay), a crash of the service hands it to the next one.
+test('claude: a crash before Claude Code read its first message hands that message over (#7313)', async () => {
+  // Given: Claude Code got the message and has not read it yet.
+  const t = store.createTask({ prompt: 'p', cwd: work, model: 'opus', owner: 'sam', createdBy: { kind: 'person', person: 'sam' } });
+  const unit = unitForTask(t.id);
+  fs.writeFileSync(path.join(log, `${unit}.0.hold`), '');
+  void send(t.id, 'deploy it to staging', 'continue', 'person', undefined, SAM);
+  await until('Claude Code got the message', () => fs.existsSync(path.join(log, `${unit}.0.events`)) && fs.readFileSync(path.join(log, `${unit}.0.events`), 'utf8').includes('held:'));
+  // Then: a restart now reads it from the task (notRead).
+  const handed = notRead(store.getTask(t.id)!, []).map((p) => p.text);
+  stop(t.id);
+  await until('no turn runs', () => !isRunning(t.id));
+  assert.deepEqual(handed, ['deploy it to staging']);
+});
+
+// The same on Codex exec: it has the message only at its first turn event (outcome.read).
+test('codex: a crash before Codex sent its first event hands the message over', async () => {
+  // Given: Codex got the prompt and sent no event yet.
+  const t = store.createTask({ prompt: 'p', cwd: work, model: '', provider: 'codex-test', owner: 'sam', createdBy: { kind: 'person', person: 'sam' } });
+  const unit = unitForTask(t.id);
+  fs.writeFileSync(path.join(log, `${unit}.codex.0.hold`), '');
+  void send(t.id, 'deploy it to staging', 'continue', 'person', undefined, SAM);
+  await until('Codex got the message', () => reads('codex', unit, 0).some((r) => r.includes('deploy it to staging')));
+  // When: the service ends now; a restart reads what is left from the task (notRead).
+  const handed = notRead(store.getTask(t.id)!, []).map((p) => p.text);
+  stop(t.id);
+  await until('no turn runs', () => !isRunning(t.id));
+  // Then
+  assert.deepEqual(handed, ['deploy it to staging']);
+});
+
+// A fresh scheduled run's prompt is the run's own: its retry sends it again, so a crash must not hand it to the chat.
+test('codex: a crash before a fresh scheduled run read its prompt hands nothing to the chat', async () => {
+  // Given: a fresh scheduled run on Codex, which got its prompt and sent no event yet.
+  const { id } = store.createTask({ prompt: 'p', cwd: work, model: '', provider: 'codex-test', owner: 'sam', createdBy: { kind: 'person', person: 'sam' } });
+  const unit = unitForTask(id);
+  fs.writeFileSync(path.join(log, `${unit}.codex.0.hold`), '');
+  store.updateTask(id, { status: 'input', pending: 'done', workflow: { jobs: [{ id: 'a', cron: '0 7 * * *', prompt: 'check the deploy', nextRunAt: Date.now() + 86_400_000, fresh: true }] } });
+  assert.equal(runJobNow(id, 'a'), null);
+  await until('Codex got the prompt', () => reads('codex', unit, 0).some((r) => r.includes('check the deploy')));
+  // When: the service ends now; a restart reads what is left from the task (notRead).
+  const got = { unsent: store.getTask(id)?.unsent ?? null, handed: notRead(store.getTask(id)!, []).map((p) => p.text) };
+  stop(id);
+  await until('no turn runs', () => !isRunning(id));
+  // Then: nothing, the run's own retry has the prompt.
+  assert.deepEqual(got, { unsent: null, handed: [] });
 });
 
 // Last: the account limit stays for the rest of the file.
