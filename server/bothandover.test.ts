@@ -702,3 +702,18 @@ test('End Bot clears an open handover offer and closes its card; Undo brings bac
   assert.equal(store.getTask(t.id)!.ownerOffer, null, 'Undo does not restore the offer');
   assert.equal(store.getTask(t.id)!.workflow?.jobs.length, 1, 'Undo brings back the kept routine');
 });
+
+test('handover drops waiting unread messages so they do not run as the new owner', async () => {
+  const t = store.createTask({ prompt: 'x', cwd: path.join(dir, 'home', 'td-ann', 'Source'), model: 'opus', owner: 'ann' });
+  const ev = store.addEvent(t.id, { kind: 'user', text: 'old owner wait', by: 'person', mode: 'wait', queued: true, sendingNow: true });
+  store.updateTask(t.id, { unread: [{ text: 'old owner wait', evIds: [ev.id] }] });
+  assert.equal((await offerTask(ctx('ann'), t.id, 'bob')).status, 200);
+  assert.equal((await take(ctx('bob'), t.id)).status, 200);
+  const now = store.getTask(t.id)!;
+  assert.equal(now.owner, 'bob');
+  assert.deepEqual(now.unread, []);
+  const e = store.getEvents(t.id).find((x) => x.id === ev.id) as unknown as { queued?: boolean; sendingNow?: boolean; text?: string };
+  assert.equal(e.queued, false);
+  assert.equal(e.sendingNow, false);
+  assert.equal(e.text, 'old owner wait');
+});
