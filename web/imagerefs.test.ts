@@ -56,6 +56,16 @@ test('Undo of a sent message puts its text into the box and its files back as ti
   assert.deepEqual(JSON.parse(store.get('files:u')!).map((f: { upload: { path: string } }) => f.upload.path), ['/up/red.png']);
 });
 
+test('Undo of "ok" while the box holds "look at the logs" puts "ok" back in front', () => {
+  const store = new Map<string, string>([['draft:u', 'look at the logs']]);
+  (globalThis as { localStorage?: unknown }).localStorage = { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => store.set(k, v) };
+  R.takeBackSent('u', 'ok');
+  assert.equal(store.get('draft:u'), 'ok\n\nlook at the logs');
+  // A second Undo of the same text does not add it twice.
+  R.takeBackSent('u', 'ok');
+  assert.equal(store.get('draft:u'), 'ok\n\nlook at the logs');
+});
+
 test('refParts splits text around labels', () => {
   assert.deepEqual(refParts('see [image #1] and [image #12].'), ['see ', { n: 1 }, ' and ', { n: 12 }, '.']);
   assert.deepEqual(refParts('plain'), ['plain']);
