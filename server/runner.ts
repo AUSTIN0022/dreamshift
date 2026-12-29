@@ -9043,6 +9043,10 @@ export async function checkWaitingSignIns(probe: (p: Provider, person: string | 
   }));
 }
 
+/** A due job's next time after `now`: the cron's next time at least MIN_GAP away (an hourly run due at 09:59 goes on at
+ *  11:00, not a minute later), or in an hour when the cron has none. The one rule for tick and Run now. */
+const nextTime = (t: Task, j: WorkflowJob, now: number) => nextCron(j.cron, Math.max(now, now + MIN_GAP - 60_000), jobZone(t, j)) ?? now + 3_600_000;
+
 export function tick() {
   const now = Date.now();
   if (now - lastTick > 5 * 60_000) wokeAt = now;
@@ -9056,6 +9060,7 @@ export function tick() {
   // A takeover that waited for a turn whose end never came (a placement that failed, a restart): it moves now.
   for (const t of listTasks()) if (t.ownerOffer?.taken && !t.busy) afterTurnHandover(t.id);
   startRepairs(now);
+  dropEndedWaits();
   for (const t of clockTasks()) {
     const jobs = t.workflow?.jobs;
     // Archived tasks run too: Archive only puts a done card away; "End this workflow" (unschedule) stops it.
@@ -9068,18 +9073,26 @@ export function tick() {
     const free = freeForRun(t) && !checkingGate;
     // One run at a time: the due job that has waited longest runs now (stored order would let an hourly run that
     // just came due jump ahead of a daily report waiting since 09:00, #5979). Other jobs due at the same time wait
-    // for the next free tick (up to 2 h) while this task's gate or scheduled run is going; busy for another reason,
-    // they are skipped.
+    // for the next free tick (up to 2 h) while this task's gate or scheduled run is going, and so does a run its gate
+    // already said yes to (`gateSaidYes`); busy for another reason, they are skipped.
     const job = due.reduce((a, b) => (b.nextRunAt < a.nextRunAt ? b : a));
     const lastRun = job.lastRunAt ?? undefined;
     const limitReached = free && !!t.bot?.aiLimit && botAiLimitReached(t, now);
-    const waits = (j: (typeof jobs)[number]) => (free ? j.id !== job.id : checkingGate || runJobs.has(t.id)) && now - Math.max(j.nextRunAt, wokeAt) < 2 * 3_600_000;
-    const next = jobs.map((j) => (j.nextRunAt <= now && !j.paused && !waits(j) ? { ...j, nextRunAt: nextCron(j.cron, Math.max(now, now + MIN_GAP - 60_000), jobZone(t, j)) ?? now + 3_600_000, lastRunAt: free && !limitReached && !j.gate ? now : j.lastRunAt } : j));
+    const waits = (j: (typeof jobs)[number]) => (free ? j.id !== job.id : checkingGate || runJobs.has(t.id) || gateSaidYes(j)) && now - Math.max(j.nextRunAt, wokeAt) < 2 * 3_600_000;
+    const next = jobs.map((j) => (j.nextRunAt <= now && !j.paused && !waits(j) ? { ...j, nextRunAt: nextTime(t, j, now), lastRunAt: free && !limitReached && !j.gate ? now : j.lastRunAt } : j));
     updateTask(t.id, { workflow: { jobs: next } });
     if (!free) continue;
     if (limitReached) {
       noteAiLimitPaused(t, now);
       continue;
+    }
+    if (gateSaidYes(job)) {
+      const yes = waitingYes(t.id, job);
+      if (yes) {
+        updateTask(t.id, { workflow: { jobs: next.map((j) => (j.id === job.id ? { ...j, lastRunAt: now } : j)) } });
+        yes.launch(t.id, job, yes.note);
+        continue;
+      }
     }
     if (!job.gate) {
       bumpTally(t.id, job.id, 'checks');
@@ -9105,8 +9118,13 @@ export function runJobNow(taskId: string, jobId: string): string | null {
   if (job.paused && metrics(t.bot).some(g => g.id === jobId)) return 'Resume goal checks before running one.';
   if (!freeForRun(t) || gating.has(t.id)) return 'It is busy now. Try again when this run has ended.';
   const cur = t.workflow!.jobs;
-  updateTask(t.id, { workflow: { jobs: cur.map((j) => (j.id === job.id ? { ...j, lastRunAt: Date.now() } : j)) } });
-  startRun(t.id, job, `\n\n[${ownerName(t)} started this run by hand ("Run now"); the gate was not asked.]`);
+  // A run its gate already said yes to goes along: its output is not lost, and the run does not start twice.
+  const yes = waitingYes(t.id, job);
+  const at = Date.now();
+  // A waiting run that goes now also ends its wait: its next time as usual, so tick does not ask the gate again for it.
+  const nextRunAt = job.nextRunAt <= at ? nextTime(t, job, at) : job.nextRunAt;
+  updateTask(t.id, { workflow: { jobs: cur.map((j) => (j.id === job.id ? { ...j, lastRunAt: at, nextRunAt } : j)) } });
+  startRun(t.id, job, `${yes?.note ?? ''}\n\n[${ownerName(t)} started this run by hand ("Run now"); the gate was not asked.]`);
   return null;
 }
 
@@ -9134,6 +9152,35 @@ function quietNight(t: Task, job: WorkflowJob, lastRun: number | undefined, now:
  *  its place or share its turn. */
 const heldNow = (t: Task) => running.has(t.id) || t.busy || !!t.remindAt || isPlacing(t.id) || runJobs.has(t.id) || !!t.macWait;
 const freeForRun = (t: Task) => !heldNow(t) && (t.pending === null || t.pending === 'reply' || t.pending === 'done' || t.pending === 'ask');
+
+/** A due run whose gate said yes while the chat got busy (`gated`): the job stays due at its time with its check marked
+ *  at that time, and waits like the other due runs (tick: up to 2 h, also over a restart). A new time (an edit, Resume) or a
+ *  run since then ends the wait. The gate's output is kept here until the run starts; only a restart loses it. */
+const gateSaidYes = (j: WorkflowJob) => !!j.gate && j.lastCheckAt === j.nextRunAt && (j.lastRunAt ?? 0) < j.lastCheckAt;
+type Launch = (taskId: string, job: WorkflowJob, gateNote: string) => void;
+const yesWaits = new Map<string, { due: number; gate: string; note: string; launch: Launch }>();
+
+/** The waiting run of `job` (`gateSaidYes`), taken: how it starts and with which gate output. null when the job's gate
+ *  changed since it said yes: the new gate decides. */
+function waitingYes(taskId: string, job: WorkflowJob): { note: string; launch: Launch } | null {
+  if (!gateSaidYes(job)) return null;
+  const key = `${taskId}/${job.id}`;
+  const yes = yesWaits.get(key);
+  yesWaits.delete(key);
+  if (!yes || yes.due !== job.nextRunAt) return { note: '\n\n[Dreamshift: the gate of this run said yes while the chat was busy; its output was lost in a restart, so look for what is new yourself.]', launch: startRun };
+  return yes.gate === job.gate ? yes : null;
+}
+
+/** Kept outputs whose wait ended without a run (2 h passed, a new time from an edit or Resume, Pause, the chat or the
+ *  routine deleted): gone, so the map holds only waits that still are. */
+function dropEndedWaits() {
+  for (const key of yesWaits.keys()) {
+    const cut = key.indexOf('/');
+    const taskId = key.slice(0, cut), jobId = key.slice(cut + 1);
+    const job = getTask(taskId)?.workflow?.jobs.find((j) => j.id === jobId);
+    if (!job || job.paused || !gateSaidYes(job) || yesWaits.get(key)!.due !== job.nextRunAt) yesWaits.delete(key);
+  }
+}
 
 export async function gated(t: Task, job: WorkflowJob, check = runGate, launch = startRun) {
   const owner = isMultiplayer() && t.owner ? (getPerson(t.owner) ?? null) : null;
@@ -9166,8 +9213,15 @@ export async function gated(t: Task, job: WorkflowJob, check = runGate, launch =
     patchJob({ lastCheckAt: at, skips: (current.skips ?? 0) + 1 });
     return;
   }
-  // The gate took a while: the person or another turn may have come first.
-  if (!freeForRun(now)) return;
+  // The gate took a while: the person or another turn may have come first. A due run then waits with the gate's output
+  // (`gateSaidYes`): a gate that keeps its own cursor would not report the same news again.
+  if (!freeForRun(now)) {
+    if (job.nextRunAt > at || current.cron !== job.cron) return;
+    yesWaits.set(`${t.id}/${job.id}`, { due: job.nextRunAt, gate: job.gate!, note: d.note, launch });
+    // The check is marked at the due time itself (`gateSaidYes`): a gate that said no writes its own time instead.
+    patchJob({ lastCheckAt: job.nextRunAt, skips: 0, nextRunAt: job.nextRunAt });
+    return;
+  }
   patchJob({ lastCheckAt: at, lastRunAt: at, skips: 0 });
   launch(t.id, current, d.note);
 }
