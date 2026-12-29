@@ -31,6 +31,7 @@ import { getPerson } from './people.ts';
 import { setAside } from './setaside.ts';
 import { isInside } from './safefile.ts';
 import { writeFileAtomic, writeFileAtomicAsync } from '../kit/lib/writeatomic.cjs';
+import { normalizeNumber } from './phonenumber.ts';
 
 type Baileys = typeof import('baileys');
 type Socket = ReturnType<Baileys['makeWASocket']>;
@@ -73,18 +74,6 @@ const authDir = (person: string | null) => path.join(dirOf(person), 'auth');
 const configFile = (person: string | null) => path.join(dirOf(person), 'config.json');
 
 // ---------- pure helpers (tested in whatsapp.test.ts) ----------
-
-/** A phone number as WhatsApp keys it: digits with the country code ("+1 555 …" and "001555…" → "1555…"). */
-export function normalizeNumber(raw: unknown): string | null {
-  let d = String(raw ?? '').trim();
-  // "+49 (0) 170": the zero in brackets is dialled inside the country only.
-  if (/^(\+|00)/.test(d)) d = d.replace(/\(\s*0\s*\)/, '');
-  d = d.replace(/[^\d+]/g, '');
-  if (d.startsWith('+')) d = d.slice(1);
-  else if (d.startsWith('00')) d = d.slice(2);
-  d = d.replace(/\D/g, '');
-  return /^[1-9]\d{6,14}$/.test(d) ? d : null;
-}
 
 /** The phone number of a personal jid ("1555…@s.whatsapp.net", also with a device ":3"), else null (a group, a LID). */
 export function numberOfJid(jid: string | null | undefined): string | null {
@@ -149,7 +138,7 @@ export function readConfig(person: string | null): WaConfig {
   try {
     const c = JSON.parse(fs.readFileSync(file, 'utf8')) as WaConfig;
     if (!c || typeof c !== 'object' || Array.isArray(c)) throw new Error('not an object');
-    return { allow: Array.isArray(c.allow) ? c.allow.map(normalizeNumber).filter((x): x is string => !!x) : [], taskId: c.taskId ?? null, replyTo: c.replyTo ?? null, avatar: c.avatar ?? null, guests: c.guests ?? {}, invites: c.invites ?? {}, line: c.line ?? null, notes: typeof c.notes === 'string' ? c.notes : null };
+    return { allow: Array.isArray(c.allow) ? [...new Set(c.allow.map(normalizeNumber).filter((x): x is string => !!x))] : [], taskId: c.taskId ?? null, replyTo: c.replyTo ?? null, avatar: c.avatar ?? null, guests: c.guests ?? {}, invites: c.invites ?? {}, line: c.line ?? null, notes: typeof c.notes === 'string' ? c.notes : null };
   } catch (e) {
     // Only a missing file is a first start; a file that does not read is kept aside, not saved over.
     setAside(file, e);
