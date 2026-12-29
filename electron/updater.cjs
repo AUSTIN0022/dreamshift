@@ -175,6 +175,7 @@ const BETA_TAG = /^v\d+\.\d+\.\d+-beta\.\d+$/;
 // Until this date desktop-channel.yml keeps the bridge for apps from before the v… releases carried the desktop files
 // (they read desktop-v<version> releases and the pointer releases desktop-beta / desktop-stable; LEGACY_UNTIL in
 // scripts/desktop-files.mjs, the same date). After it: delete the bridge step there and these lines.
+// COMPAT-UNTIL 2027-04-01: apps before 0.5.0-beta.1 that read desktop-v<version> and the pointer releases (LEGACY_UNTIL)
 const LEGACY_UNTIL = '2027-03-31';
 // How many pages of 100 releases a channel reads at most before it gives up (releaseSource).
 const PAGES = 3;
@@ -285,7 +286,7 @@ function hasDreamshiftShortcut(dir, fsx = fs, depth = 1) {
  * Dreamshift build makes "Dreamshift.lnk" next to them (--createShortcut), then these go, so nobody has the app twice.
  * Squirrel ends that hook after 15 seconds, sometimes before they went: a normal start finishes it
  * (repairMissingShortcuts, replaceLegacyShortcuts). Only those exact files; the Start menu folder only when it is empty then. A taskbar pin stays (it still starts the
- * app). Remove this after 2027-06-30, once every install has updated past the rename.
+ * app). COMPAT-UNTIL 2027-07-01: installs from before the rename, until every one has updated past it.
  */
 function legacyShortcuts(env = process.env, desktop = null) {
   const files = [];
@@ -434,11 +435,6 @@ function pickRelease(releases, current, repo = REPO) {
 // autoUpdater at the feed of its own architecture (serverType 'json'); Squirrel.Mac downloads the zip, checks that it is
 // signed by the same Developer ID and swaps the app at the next start (or at once with Update Now). The service the app
 // carries (electron/localservice.cjs) updates with it. An unsigned app (a local build) cannot update: 'error'.
-// The earlier releases were one universal app (Taskdesk-darwin-universal.zip, RELEASES.json) and the apps installed from
-// them look for exactly these two names: the release keeps publishing them until 2026-12-20 (LEGACY_UNIVERSAL_UNTIL in
-// scripts/mac-sign.mjs); the app inside already updates into its own architecture's zip.
-const MAC_ZIP = 'Taskdesk-darwin-universal.zip';
-const MAC_FEED = 'RELEASES.json';
 
 /** The zip and feed names of this Mac app's architecture (`arch`: process.arch; Intel apps on Apple silicon say x64). */
 function macAssets(arch = process.arch) {
@@ -501,7 +497,7 @@ function updateExe(execPath = process.execPath) {
  * while its shortcuts and taskbar pin already showed Dreamshift. Like every icon Windows itself shows, it does not wait
  * for the in-app reveal: every start (main.cjs, after repairMissingShortcuts) puts `iconFile` (assets/Dreamshift.ico)
  * there when the file there differs. Only in a Squirrel install; returns true when it wrote the file; never throws.
- * Remove after 2027-06-30 with legacyShortcuts.
+ * COMPAT-UNTIL 2027-07-01: installs from before the rename (goes with legacyShortcuts).
  */
 function refreshInstalledIcon(iconFile, { execPath = process.execPath, exists = fs.existsSync, reg = regDisplayIcon } = {}) {
   try {
@@ -1170,4 +1166,4 @@ function setupLinux({ app, net, shell, kind, appImage = process.env.APPIMAGE, re
   };
 }
 
-module.exports = { buildOf, EDGE_TAG, LEGACY_UNTIL, uninstallCleanup, windowsHomeFiles, wantsUpdateNow, shownOf, channelOf, channelFile, updateChannel, setUpdateChannel, startChannel, firstChannel, ownChannel, pointerTag, isHotfixRelease, releaseSource, squirrelEvent, repairMissingShortcuts, refreshInstalledIcon, regDisplayIcon, UNINSTALL_KEY, legacyShortcuts, removeLegacyShortcuts, pickRelease, pickMacRelease, macAssets, macFallbackChannel, MAC_ZIP, MAC_FEED, newer, downloadedBytes, updateExe, loginItem, startupItem, windowsIdentity, handleSquirrelEvent, setup, linuxAsset, pickLinuxRelease, parseSums, swapAppImage, setupLinux, REPO, SQUIRREL_ID };
+module.exports = { buildOf, EDGE_TAG, LEGACY_UNTIL, uninstallCleanup, windowsHomeFiles, wantsUpdateNow, shownOf, channelOf, channelFile, updateChannel, setUpdateChannel, startChannel, firstChannel, ownChannel, pointerTag, isHotfixRelease, releaseSource, squirrelEvent, repairMissingShortcuts, refreshInstalledIcon, regDisplayIcon, UNINSTALL_KEY, legacyShortcuts, removeLegacyShortcuts, pickRelease, pickMacRelease, macAssets, macFallbackChannel, newer, downloadedBytes, updateExe, loginItem, startupItem, windowsIdentity, handleSquirrelEvent, setup, linuxAsset, pickLinuxRelease, parseSums, swapAppImage, setupLinux, REPO, SQUIRREL_ID };

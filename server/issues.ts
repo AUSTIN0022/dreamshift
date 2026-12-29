@@ -123,7 +123,7 @@ function load(): File {
 
 /** A file from before #8607 can hold one tag in several cases: the tag list keeps its first entry (as adding a tag
  *  picks it) and every to-do takes that name, once, so every app matches tags exactly. Remove after 2027-06-30 (each
- *  install has loaded and saved it by then). */
+ *  install has loaded and saved it by then). COMPAT-UNTIL 2027-07-01: issue files saved with a tag in several cases */
 function canonLabels(f: File): boolean {
   const names = new Map<string, StoredLabel>();
   let changed = false;
@@ -1178,6 +1178,7 @@ function pushToCard(i: Issue) {
 
 /** "My to-dos": what the person does themselves, open or done. `cards`: also the done cards' to-dos (older phone apps
  *  read those from their task's `openTodos`, so by default they are left out here and show only once). */
+// COMPAT-UNTIL 2027-07-05: older phone apps that read card to-dos from openTodos
 export function myTodos(person: string | null, o: { cards?: boolean } = {}): Issue[] {
   const me = meOf(person);
   return listIssues(person).issues.filter((i) => i.assignee === me && i.status !== 'canceled' && (o.cards || !i.card));
