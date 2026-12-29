@@ -30,7 +30,7 @@ import { SecretLink } from './secretlink.tsx';
 import { ProviderCard, type KeyHint } from './ProviderCard.tsx';
 import { SetTitle } from './Settings.tsx';
 import { SubscriptionOrder, type OrderHandle } from './SubscriptionOrder.tsx';
-import { serverText, uiLocale, t, useT, whenAt } from './i18n.ts';
+import { serverText, uiLocale, t, useT, whenAt, plural } from './i18n.ts';
 import { useConfirm } from './ConfirmDialog.tsx';
 import { inOverlay, escUsed } from './typing.ts';
 import { accountLabel, agentIdOf, capHit, statusLoader } from './provideraccount.ts';
@@ -401,7 +401,7 @@ export function AccountSwitch({
     onClose();
     (first ? first() : Promise.resolve())
       .then(() => api.useForNew(agent, account))
-      .then((r) => (setPreferred({ agent, account }), setUse(r.use), load(), void refreshModels(), onSwitched(`${tr('New chats use {name}.', { name })}${r.resumed ? ` ${tr(r.resumed > 1 ? '{n} chats go on.' : '{n} chat goes on.', { n: r.resumed })}` : ''}`)))
+      .then((r) => (setPreferred({ agent, account }), setUse(r.use), load(), void refreshModels(), onSwitched(`${tr('New chats use {name}.', { name })}${r.resumed ? ` ${plural('{n} chat goes on.', '{n} chats go on.', r.resumed)}` : ''}`)))
       .catch((e) => (load(), void refreshModels(), onSwitched(tr('Could not switch: {error}', { error: (e as Error).message }))));
   };
   const pickAccount = (a: Account) => {
@@ -538,7 +538,7 @@ export function AccountSwitch({
     onClose();
     api
       .use(p.id, model)
-      .then((r) => (void refreshModels(), r.resumed && onSwitched(`${message} ${tr(r.resumed > 1 ? '{n} chats go on.' : '{n} chat goes on.', { n: r.resumed })}`)))
+      .then((r) => (void refreshModels(), r.resumed && onSwitched(`${message} ${plural('{n} chat goes on.', '{n} chats go on.', r.resumed)}`)))
       .catch((e) => (void refreshModels(), onSwitched(tr('Could not switch: {error}', { error: (e as Error).message }))));
   };
 
@@ -876,17 +876,11 @@ export function AccountSwitch({
         title="AI providers" // i18n-ignore: SetTitle translates it
         sub={
           noModel && noModel === waiting
-            ? waiting > 1
-              ? tr('No AI model is connected yet, so {n} chats wait. Connect one below, then reply to go on.', { n: waiting })
-              : tr('No AI model is connected yet, so 1 chat waits. Connect one below, then reply to go on.')
+            ? plural('No AI model is connected yet, so 1 chat waits. Connect one below, then reply to go on.', 'No AI model is connected yet, so {n} chats wait. Connect one below, then reply to go on.', waiting)
             : loginExpired && loginExpired === waiting
-              ? waiting > 1
-                ? tr('The Claude login expired, so {n} chats wait. Sign in again (S on the account) or pick another account, then reply to go on.', { n: waiting })
-                : tr('The Claude login expired, so 1 chat waits. Sign in again (S on the account) or pick another account, then reply to go on.')
+              ? plural('The Claude login expired, so 1 chat waits. Sign in again (S on the account) or pick another account, then reply to go on.', 'The Claude login expired, so {n} chats wait. Sign in again (S on the account) or pick another account, then reply to go on.', waiting)
               : waiting
-                ? waiting > 1
-                  ? tr('{n} chats wait for a usage limit. Pick an account or a model and they go on.', { n: waiting })
-                  : tr('{n} chat waits for a usage limit. Pick an account or a model and it goes on.', { n: waiting })
+                ? plural('{n} chat waits for a usage limit. Pick an account or a model and it goes on.', '{n} chats wait for a usage limit. Pick an account or a model and they go on.', waiting)
                 : providersOnly
                   ? tr('Google Antigravity, OpenAI Codex, OpenRouter, local models or a custom endpoint. Pick one and new chats run on it.')
                   : tr('New chats run on the account or provider you pick.')

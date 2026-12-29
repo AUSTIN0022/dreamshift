@@ -9,7 +9,8 @@ import { isTyping, escUsed } from "./typing.ts";
 import { undoTopic, UNDONE_EVENT, type Undone } from "./undo.ts";
 import { matches } from "./search.ts";
 import { parseDay } from "./calendar.ts";
-import { uiLocale, useT } from "./i18n.ts";
+import { plural, useT } from "./i18n.ts";
+import { dayMonth } from "./ago.ts";
 import { Empty, Segmented, Select, Badge, Button, Skeleton, SkeletonRows, SearchField, SearchEmpty, Highlight } from "./ui.tsx";
 import { Input } from "./components/ui/input.tsx";
 import { Textarea } from "./components/ui/textarea.tsx";
@@ -102,7 +103,7 @@ export function MemoryPage({ flash }: { flash: (text: string) => void }) {
       .importMemory()
       .then((r) => {
         const n = r.imported.length + r.updated.length;
-        flash(n ? (n === 1 ? tr("{n} note imported from the models' own memories.", { n }) : tr("{n} notes imported from the models' own memories.", { n })) : tr("Nothing new in the models' own memories."));
+        flash(n ? plural("{n} note imported from the models' own memories.", "{n} notes imported from the models' own memories.", n) : tr("Nothing new in the models' own memories."));
         return load();
       })
       .catch((e) => flash((e as Error).message))
@@ -146,7 +147,7 @@ export function MemoryPage({ flash }: { flash: (text: string) => void }) {
     );
   const l = state.lint;
   const issues = [
-    l.duplicates.length && (l.duplicates.length === 1 ? tr("{n} pair that looks like duplicates", { n: 1 }) : tr("{n} pairs that look like duplicates", { n: l.duplicates.length })),
+    l.duplicates.length && plural("{n} pair that looks like duplicates", "{n} pairs that look like duplicates", l.duplicates.length),
     l.tooLong.length && tr("{n} too long", { n: l.tooLong.length }),
     l.gonePaths.length && tr("{n} with a path that is gone", { n: l.gonePaths.length }),
     l.secrets?.length && tr("{n} with a secret", { n: l.secrets.length }),
@@ -257,7 +258,7 @@ export function MemoryPage({ flash }: { flash: (text: string) => void }) {
         {state.trash.length > 0 && <SetRow label={tr("Trash")} tip={tr("Forgotten notes: bring one back with Restore. The trash keeps the last 200 for 180 days.")} />}
         {state.trash.slice(0, 8).map((t) => (
           <SetRow key={`${t.name}-${t.at}`} label={<span className="mem-trash-name">{t.name}</span>}>
-            <span className="muted">{new Date(t.at).toLocaleDateString(uiLocale())}</span>
+            <span className="muted">{shortDay(new Date(t.at))}</span>
             {!state.notes.some((n) => n.name === t.name) && (
               <Button variant="ghost" size="sm" onClick={() => restore(t.name)}>
                 {tr("Restore")}
@@ -276,9 +277,7 @@ const noteDay = (note: MemoryNoteMeta) => (note.updated ? (parseDay(note.updated
 
 /** A note's day, short for a long list: "12 Dec", with the year only when it is not this year. */
 function shortDay(d: Date): string {
-  if (Number.isNaN(d.getTime())) return "";
-  const thisYear = d.getFullYear() === new Date().getFullYear();
-  return d.toLocaleDateString(uiLocale(), thisYear ? { day: "numeric", month: "short" } : { day: "numeric", month: "short", year: "numeric" });
+  return Number.isNaN(d.getTime()) ? "" : dayMonth(d.getTime(), Date.now());
 }
 
 function NoteRow({ note, query, open, onToggle, onForget, onSaved, flash }: { note: MemoryNoteMeta; query: string; open: boolean; onToggle: () => void; onForget: () => void; onSaved: () => void; flash: (t: string) => void }) {

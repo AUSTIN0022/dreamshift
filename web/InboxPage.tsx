@@ -21,6 +21,7 @@ import { Label } from "./components/ui/label.tsx";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "./components/ui/collapsible.tsx";
 import { ago, Md } from "./md.tsx";
 import { dayMonth } from "./ago.ts";
+import { weekdayText } from "./dayyear.ts";
 import {
   answeredMessage,
   avatarHue,
@@ -56,7 +57,7 @@ import { useConfirm } from "./ConfirmDialog.tsx";
 import { inboxLoaded } from "./inbox.ts";
 import { highlight, marksOf, parseSearch, searchThreads, snippetOf } from "./inboxsearch.ts";
 import { quote, recordCant, undoable } from "./undo.ts";
-import { getLang, langLocale, t as tMod, useT, useTN, whenAt } from "./i18n.ts";
+import { getLang, langLocale, t as tMod, useT, useTN, whenAt, plural } from "./i18n.ts";
 import { RemindDialog } from "./dialogs.tsx";
 import { HtmlMail, TextMail } from "./MailBody.tsx";
 import { LabelPicker, type MailLabel } from "./MailLabels.tsx";
@@ -164,9 +165,9 @@ const time = (ts: number, now: number) => {
   const d = new Date(ts);
   const n = new Date(now);
   if (d.toDateString() === n.toDateString()) return d.toLocaleTimeString(loc(), { hour: "2-digit", minute: "2-digit" });
-  if (now - ts < 6 * 86400e3) return d.toLocaleDateString(loc(), { weekday: "short" });
+  if (now - ts < 6 * 86400e3) return weekdayText(ts, langLocale());
   // A mail from another year names its year: last December's "20 Dec" would read as this December's.
-  return dayMonth(ts, now, loc());
+  return dayMonth(ts, now, langLocale());
 };
 
 /** Inside a thread: the day and always the clock time. */
@@ -2100,7 +2101,7 @@ export function InboxThreadPane(props: {
               </button>
             ) : (
               <button key={`more-${f.ids[0]}`} type="button" className="ib-item ib-more" onClick={() => setUnfold(true)}>
-                <span>{dm ? (f.ids.length > 1 ? tr("↑ Show {n} earlier messages", { n: f.ids.length }) : tr("↑ Show {n} earlier message", { n: f.ids.length })) : tr("{n} more messages", { n: f.ids.length })}</span>
+                <span>{dm ? plural("↑ Show {n} earlier message", "↑ Show {n} earlier messages", f.ids.length) : tr("{n} more messages", { n: f.ids.length })}</span>
               </button>
             ),
           )}
