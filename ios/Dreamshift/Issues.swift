@@ -15,6 +15,15 @@ enum IssueRules {
         return true
     }
 
+    /// The agent already gets the current notes. Only a local edit is an extra instruction.
+    static func handOffNote(opened: Issue?, current: Issue, notes: String) -> String? {
+        let draft = notes.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !draft.isEmpty,
+              draft != (opened?.notes ?? "").trimmingCharacters(in: .whitespacesAndNewlines),
+              draft != (current.notes ?? "").trimmingCharacters(in: .whitespacesAndNewlines) else { return nil }
+        return notes
+    }
+
     static func previousFields(_ i: Issue, keys: Set<String>) -> [String: Any] {
         let values: [String: Any] = [
             "title": i.text, "notes": i.notes ?? "", "status": i.status, "priority": i.priority,
@@ -1648,12 +1657,12 @@ struct IssueEditor: View {
         }
     }
 
-    /// Hands it to a new task and opens that task. Changed notes go along (the web does the same).
+    /// The editor opened with `issue`. The agent gets the latest notes from the server.
     private func handOff(_ i: Issue) async {
         busy = true
         defer { busy = false }
-        let changed = notes.trimmingCharacters(in: .whitespacesAndNewlines) != (i.notes ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-        guard let id = await store.handIssueToAgent(i, note: changed ? notes : nil) else { return }
+        let note = IssueRules.handOffNote(opened: issue, current: i, notes: notes)
+        guard let id = await store.handIssueToAgent(i, note: note) else { return }
         dismiss()
         openTask(id)
     }
