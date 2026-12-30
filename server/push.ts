@@ -22,7 +22,7 @@ import fs from 'node:fs';
 import http2 from 'node:http2';
 import path from 'node:path';
 import { createHash, createPrivateKey, sign, type KeyObject } from 'node:crypto';
-import { DATA_DIR, eventsVersion, getEvents, getTask, listTasks, isTakeover, onChange, type Task } from './store.ts';
+import { DATA_DIR, eventsVersion, getEvents, getTask, listTasks, isSuggestion, isTakeover, onChange, type Task } from './store.ts';
 import { setAside } from './setaside.ts';
 import { clip, clipDots } from '../shared/text/clip.ts';
 import { chatLive, isChatTask } from './channels.ts';
@@ -335,10 +335,13 @@ const plain = (t: string) => t.split('\n').map((l) => noMarks(l.replace(/^\s*(?:
 export function message(task: Task, events = getEvents(task.id)): { title: string; body: string } {
   // A done card that does not stand (still deciding, turned back: `doneStands`) is not the done report.
   const last = [...events].reverse().find((e) => (e.kind === 'ask' && !isTakeover(e)) || doneStands(e) || e.kind === 'error');
+  // The done and the error line pass over a card Dreamshift suggests by itself (isSuggestion): the offer to report an
+  // error comes right behind that error (bugreport.ts offerReport) and would take its place.
+  const ended = events.findLast((e) => (e.kind === 'ask' && !isTakeover(e) && !isSuggestion(e)) || doneStands(e) || e.kind === 'error');
   let body = WHY[task.pending ?? ''] ?? 'Needs you';
   if (task.pending === 'ask' && last?.kind === 'ask') body = last.approval && !last.answered && !last.closed ? `${last.approval.label ?? last.question} waits for your passkey` : last.question;
-  else if (task.pending === 'done' && last?.kind === 'done') body = `Done: ${plain(last.summary)}`;
-  else if (task.pending === 'error' && last?.kind === 'error') body = `Error: ${plain(last.text)}`;
+  else if (task.pending === 'done' && ended?.kind === 'done') body = `Done: ${plain(ended.summary)}`;
+  else if (task.pending === 'error' && ended?.kind === 'error') body = `Error: ${plain(ended.text)}`;
   else if (task.asking && task.status === 'working') {
     // A card while the agent goes on working (a split proposal, a Mac command): its question.
     const open = [...events].reverse().find((e) => e.kind === 'ask' && !e.answered && !e.closed && !isTakeover(e));
